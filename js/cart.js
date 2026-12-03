@@ -2679,7 +2679,6 @@ BOX_CONTENTS['sampler-box'].addons = [
   { id: 'addon-neckbone',      name: 'Neckbone',                    price: 180,  regularPrice: 200 },
   { id: 'addon-chicken-broth', name: 'Chicken Bone Broth (16 oz)',   price: 1800, regularPrice: 2000, note: '*12+ hr slow simmered bone broth w/ onion and garlic.' },
   { id: 'addon-cinnamon-rolls',name: 'Cinnamon Rolls (½ doz)',       price: 3150, regularPrice: 3500 },
-  { id: 'addon-yeast-rolls',   name: 'Yeast Rolls (1 doz)',          price: 2160, regularPrice: 2400 },
 ];
 
 BOX_CONTENTS['chicken-dinner-roll-bundle'].addons = [
@@ -2696,7 +2695,6 @@ BOX_CONTENTS['breakfast-bundle'].addons = [
 ];
 
 const ADDON_OPTIONS = [
-  { id: 'addon-yeast-rolls',    name: 'Yeast Rolls (1 doz)',      price: 2400 },
   { id: 'addon-cinnamon-rolls', name: 'Cinnamon Rolls (½ doz)',   price: 3500 },
   { id: 'addon-butter',         name: 'Extra Real Cream Butter (½ lb)', price: 1700 },
   { id: 'addon-eggs',           name: 'Farm Eggs (1 doz)',           price: 1300 },
@@ -3199,14 +3197,6 @@ function openBoxCustomizer(subId, name, price) {
         total += price;
       }
     });
-
-    // 5% discount when Yeast Rolls is added
-    const yeastCb = document.querySelector('#bc-addons input[value="addon-yeast-rolls"]');
-    if (yeastCb && yeastCb.checked) {
-      const discountCents = Math.round(total * 0.05);
-      lines.push({ label: '5% discount (Yeast Rolls promo)', amount: -discountCents });
-      total -= discountCents;
-    }
 
     // Render lines (safe DOM — no innerHTML with user data)
     const linesEl = document.getElementById('bc-price-lines');

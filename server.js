@@ -740,6 +740,12 @@ app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res)
           expand: ['line_items'],
         });
 
+        // texasfaves.com bundle — own handler (Texas Faves branding, own inventory item)
+        if (session.metadata?.site === 'texasfaves') {
+          await handleTexasFavesPaid(session);
+          break;
+        }
+
         // Stripe marks a genuine $0 total (e.g. workshops while priceCents is 0
         // for testing) as 'no_payment_required', not 'paid' — treat both as paid.
         // A $0 session also has no payment_intent, so fall back to the session
@@ -1829,6 +1835,179 @@ app.post('/admin/social-posts/:id/send-now', requireAdmin, async (req, res) => {
     await pg.query(`UPDATE social_posts SET status = 'failed', error = $2 WHERE id = $1`, [req.params.id, e.message]);
     res.status(500).json({ error: e.message });
   }
+});
+
+// =========================================
+// TEXAS FAVES (texasfaves.com) — separate gift-bundle site on Netlify.
+// Its "Reserve Mine TODAY" form posts here: the reservation is saved to
+// Customer Leads (type 'texas-faves') + emailed to operations@, then the buyer
+// is sent to a Stripe Checkout page. The webhook (handleTexasFavesPaid) marks
+// it PAID, adds it to Orders and takes 1 off the 'texas-faves-bundle' stock.
+// =========================================
+const TF_PRODUCT_ID = 'texas-faves-bundle';
+const TF_SITE = 'https://texasfaves.com';
+const TF_ORIGINS = ['https://texasfaves.com', 'https://www.texasfaves.com', 'https://texas-faves.netlify.app'];
+
+function tfCors(req, res) {
+  const origin = req.headers.origin;
+  if (TF_ORIGINS.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+}
+app.options('/api/texas-faves/*', (req, res) => { tfCors(req, res); res.sendStatus(204); });
+
+// Live count + price for the texasfaves.com page ("27 of 30 left")
+app.get('/api/texas-faves/stock', async (req, res) => {
+  tfCors(req, res);
+  res.setHeader('Cache-Control', 'no-store');
+  const p = await db.getProduct(TF_PRODUCT_ID);
+  if (!p) return res.status(404).json({ error: 'not found' });
+  res.json({ remaining: Math.max(0, p.stock), priceCents: p.price_cents });
+});
+
+app.post('/api/texas-faves/reserve', async (req, res) => {
+  tfCors(req, res);
+  const b = req.body || {};
+  const clean = (s, n = 200) => String(s || '').trim().slice(0, n);
+  if (clean(b.company)) return res.status(400).json({ error: 'Something went wrong. Please try again.' }); // honeypot
+  const d = {
+    fullName: clean(b.fullName, 100), email: clean(b.email, 120), phone: clean(b.phone, 30),
+    source: clean(b.source, 60), sourceDetail: clean(b.sourceDetail, 100),
+    giftTo: clean(b.giftTo, 60), giftNote: clean(b.giftNote, 250), giftFrom: clean(b.giftFrom, 60),
+  };
+  if (!d.fullName) return res.status(400).json({ error: 'Enter your full name.' });
+  if (d.phone.replace(/\D/g, '').length < 10) return res.status(400).json({ error: 'Enter a phone number we can reach you at.' });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+  if (!d.source) return res.status(400).json({ error: 'Let us know how you heard about us.' });
+
+  const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket.remoteAddress || '';
+  if (!contactAllowed(ip)) return res.status(429).json({ error: 'Too many tries. Please wait a bit and try again.' });
+
+  const product = await db.getProduct(TF_PRODUCT_ID);
+  if (!product || product.stock <= 0) return res.status(400).json({ error: 'Sorry, the bundles are sold out!' });
+  const priceCents = product.price_cents || 11000;
+
+  let lead;
+  try {
+    lead = await db.createLead('texas-faves', { ...d, status: 'Awaiting payment', priceCents });
+  } catch (err) {
+    console.error('[TexasFaves] createLead error:', err.message);
+    return res.status(500).json({ error: 'Could not save your reservation. Please try again.' });
+  }
+
+  // Alert email right away — even if they never finish paying
+  const row = (k, v) => `<tr><td style="padding:8px 10px;border-bottom:1px solid #ede8df;color:#8B4A2F;width:150px;"><strong>${k}</strong></td><td style="padding:8px 10px;border-bottom:1px solid #ede8df;">${v}</td></tr>`;
+  sendEmail(`🎁 Texas Faves reservation — ${d.fullName} (sent to payment)`,
+    `<h2 style="font-family:Georgia,serif;color:#2C3E2D;">New Texas Faves Bundle Reservation</h2>
+     <p style="font-family:Arial,sans-serif;font-size:14px;">They were just sent to the Stripe pay screen (${formatMoney(priceCents)}). You'll get a second email when payment goes through.</p>
+     <table style="border-collapse:collapse;width:100%;font-family:Arial,sans-serif;font-size:14px;">
+       ${row('Name', escHtml(d.fullName))}
+       ${row('Email', `<a href="mailto:${escHtml(d.email)}">${escHtml(d.email)}</a>`)}
+       ${row('Phone', `<a href="tel:${escHtml(d.phone)}">${escHtml(d.phone)}</a>`)}
+       ${row('Heard about us', escHtml(d.source) + (d.sourceDetail ? ' — ' + escHtml(d.sourceDetail) : ''))}
+       ${d.giftNote ? row('Gift note', `To: ${escHtml(d.giftTo) || '—'}<br>${escHtml(d.giftNote)}<br>From: ${escHtml(d.giftFrom) || '—'}`) : ''}
+     </table>
+     <p style="margin-top:16px;font-size:12px;color:#8B4A2F;">Saved to Customer Leads → Texas Faves</p>`
+  ).catch(err => console.error('[TexasFaves] alert email error:', err.message));
+
+  try {
+    const session = await stripe.checkout.sessions.create({
+      mode: 'payment',
+      payment_method_types: ['card'],
+      line_items: [{ price_data: { currency: 'usd', product_data: { name: 'Texas Faves Holiday Bundle', description: 'Local pickup' }, unit_amount: priceCents }, quantity: 1 }],
+      customer_email: d.email,
+      allow_promotion_codes: false,
+      metadata: {
+        site: 'texasfaves', lead_id: String(lead.id), inventory_id: TF_PRODUCT_ID,
+        full_name: d.fullName, phone: d.phone, source: d.source, source_detail: d.sourceDetail,
+        gift_to: d.giftTo, gift_note: d.giftNote, gift_from: d.giftFrom,
+      },
+      payment_intent_data: { description: `Texas Faves Holiday Bundle — ${d.fullName}` },
+      success_url: `${TF_SITE}/?paid=1#checkout`,
+      cancel_url:  `${TF_SITE}/?canceled=1#checkout`,
+    });
+    await db.updateLead(lead.id, { data: { ...d, status: 'Awaiting payment', priceCents, checkoutSessionId: session.id } });
+    res.json({ url: session.url });
+  } catch (err) {
+    console.error('[TexasFaves] checkout error:', err.message);
+    res.status(500).json({ error: 'Your reservation is saved, but the payment page couldn’t open. We’ll contact you to finish up.' });
+  }
+});
+
+async function handleTexasFavesPaid(session) {
+  if (session.payment_status !== 'paid') return;
+  if (await db.hasTransaction(session.id, TF_PRODUCT_ID)) return; // webhook retry — already recorded
+  const m = session.metadata || {};
+  const total = formatMoney(session.amount_total);
+  const email = session.customer_details?.email || session.customer_email || '';
+  const name  = m.full_name || session.customer_details?.name || 'Customer';
+
+  const r = await db.adjustStock(TF_PRODUCT_ID, -1);
+  await db.addTransaction(TF_PRODUCT_ID, 'sale', -1, null, session.id, 'texasfaves.com checkout', 'online', r?.before, r?.after);
+
+  const heard = m.source + (m.source_detail ? ' — ' + m.source_detail : '');
+  await saveOrderDB(session.payment_intent || ('sess_' + session.id), {
+    sessionId: session.id, status: 'READY_TO_SHIP', source: 'texasfaves',
+    total: session.amount_total, items: [{ name: 'Texas Faves Holiday Bundle', qty: 1 }],
+    paymentMethod: 'card', created: new Date().toISOString(),
+    customerName: name, customerEmail: email, customerPhone: m.phone || '',
+    pickupPhone: m.phone || '', pickupEmail: email,
+    deliveryMethod: 'pickup', pickupLocation: 'Texas Faves pickup',
+    isGift: !!m.gift_note, giftMsg: m.gift_note ? `To: ${m.gift_to || '—'} | ${m.gift_note} | From: ${m.gift_from || '—'}` : '',
+    customerNotes: `texasfaves.com · Heard about us: ${heard}`,
+  });
+
+  const leadId = parseInt(m.lead_id, 10);
+  if (leadId) {
+    try {
+      const lead = await db.getLead(leadId);
+      if (lead) await db.updateLead(leadId, { data: { ...(lead.data || {}), status: 'PAID', paidAt: new Date().toISOString(), amountPaid: session.amount_total } });
+    } catch (e) { console.error('[TexasFaves] lead update error:', e.message); }
+  }
+
+  await sendEmail(`✅ Texas Faves bundle PAID ${total} — ${name} (${r?.after ?? '?'} left)`,
+    `<h2 style="font-family:Georgia,serif;color:#2C3E2D;">Texas Faves Bundle — Payment Received</h2>
+     <p><strong>Name:</strong> ${escHtml(name)}</p>
+     <p><strong>Email:</strong> <a href="mailto:${escHtml(email)}">${escHtml(email)}</a></p>
+     <p><strong>Phone:</strong> ${escHtml(m.phone) || '—'}</p>
+     <p><strong>Paid:</strong> ${total}</p>
+     <p><strong>Heard about us:</strong> ${escHtml(heard)}</p>
+     ${m.gift_note ? `<p><strong>Gift note:</strong> To: ${escHtml(m.gift_to) || '—'} — ${escHtml(m.gift_note)} — From: ${escHtml(m.gift_from) || '—'}</p>` : ''}
+     <p><strong>Bundles left:</strong> ${r?.after ?? '?'}</p>
+     <p style="color:#888;font-size:12px;">Now in Orders (Online) and Customer Leads → Texas Faves. Stripe session: ${session.id}</p>`);
+
+  if (email) {
+    sendEmailTo(email, 'Your Texas Faves holiday bundle is confirmed 🎁',
+      `<div style="font-family:Georgia,serif;max-width:560px;margin:0 auto;padding:32px;background:#F5F0E8;color:#3d3d3d;line-height:1.8;">
+         <h2 style="color:#7a1f2b;margin:0 0 16px;">You're all set! 🎁</h2>
+         <p>Hi ${escHtml(name)},</p>
+         <p>Thank you! Your payment of <strong>${total}</strong> for the Texas Faves Holiday Bundle went through.</p>
+         <p><strong>Pickup:</strong> We'll contact you with the pickup date, time and spot.</p>
+         ${m.gift_note ? `<p><strong>Your gift note:</strong> ${escHtml(m.gift_note)}</p>` : ''}
+         <p>Questions? Just reply to this email.</p>
+         <p style="margin-top:24px;">Happy holidays,<br>Texas Faves</p>
+         <p style="color:#aaa;font-size:11px;margin-top:24px;">Order ref: ${session.id} · texasfaves.com</p>
+       </div>`
+    ).catch(err => console.error('[TexasFaves] customer email error:', err.message));
+  }
+}
+
+// Block server code, data files, git history and other non-website files from
+// being downloaded (express.static serves the whole repo folder).
+app.use((req, res, next) => {
+  let p;
+  try { p = decodeURIComponent(req.path).toLowerCase(); } catch { return res.sendStatus(400); }
+  const blocked =
+    p.split('/').some(seg => seg.startsWith('.')) ||              // .git, .env, .claude, .preview
+    /\.(json|md|log|env|sql|sh|yml|yaml|lock)$/.test(p) ||        // data/config/notes
+    /^\/[^/]+\.js$/.test(p) ||                                    // root-level .js = server code (site JS lives in /js/)
+    /^\/(node_modules|data|marketing)(\/|$)/.test(p) ||
+    /^\/(dockerfile|procfile)$/.test(p);
+  if (blocked) return res.status(404).send('Not found');
+  next();
 });
 
 app.use(express.static(path.join(__dirname), {
@@ -3866,29 +4045,6 @@ async function handlePhoneOrderSucceeded(pi) {
     );
   }
 }
-
-// TEMP: create FREE test promo code using this server's Stripe key
-app.post('/admin/create-test-promo', requireAdmin, async (req, res) => {
-  try {
-    const keyPrefix = (process.env.STRIPE_SECRET_KEY || '').slice(0, 12);
-    try { await stripe.coupons.del('TEST_FREE'); } catch (_) {}
-    const coupon = await stripe.coupons.create({
-      id: 'TEST_FREE', name: 'Test — 100% Off',
-      percent_off: 100, duration: 'forever', max_redemptions: 50,
-    });
-    let promoCode;
-    try {
-      promoCode = await stripe.promotionCodes.create({ coupon: coupon.id, code: 'FREE', max_redemptions: 50 });
-    } catch (e) {
-      // Already exists — find and return it
-      const list = await stripe.promotionCodes.list({ limit: 20 });
-      promoCode = list.data.find(p => p.code === 'FREE') || { code: 'FREE (already existed)', active: true };
-    }
-    res.json({ keyPrefix, coupon: coupon.id, promoCode: promoCode.code, active: promoCode.active });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
 
 // --- Admin auth routes ---
 // Rate limit: max 10 failed login attempts per IP per 15 minutes
@@ -6136,27 +6292,15 @@ app.listen(PORT, async () => {
   // Ensure WELCOME10 promo code exists for email signups
   await ensureWelcomeCoupon();
 
-  // Ensure FREE test promo code exists on this account
+  // Security: a 100%-off "FREE" test promo code used to be auto-created here on
+  // the LIVE account (anyone could type it at checkout). Turn off any active one.
   try {
-    let couponId = 'HOTO_TEST_FREE';
-    try {
-      await stripe.coupons.retrieve(couponId);
-      console.log('[Stripe] TEST coupon already exists');
-    } catch {
-      await stripe.coupons.create({
-        id: couponId, name: 'Test — 100% Off',
-        percent_off: 100, duration: 'forever', max_redemptions: 100,
-      });
-      console.log('[Stripe] TEST coupon created');
-    }
-    try {
-      await stripe.promotionCodes.create({ coupon: couponId, code: 'FREE', max_redemptions: 100 });
-      console.log('[Stripe] FREE promo code created');
-    } catch (e) {
-      if (e.code === 'resource_already_exists') console.log('[Stripe] FREE promo code already exists');
-      else console.warn('[Stripe] promo code warning:', e.message);
+    const free = await stripe.promotionCodes.list({ code: 'FREE', active: true, limit: 10 });
+    for (const pc of free.data) {
+      await stripe.promotionCodes.update(pc.id, { active: false });
+      console.log('[Stripe] Deactivated FREE promo code', pc.id);
     }
   } catch (err) {
-    console.warn('[Stripe] Could not create test promo:', err.message);
+    console.warn('[Stripe] Could not check FREE promo code:', err.message);
   }
 });

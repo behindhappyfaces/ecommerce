@@ -99,6 +99,9 @@
     .badge-csa       { background: #fdf6e3; color: #8a6a10; }
     .badge-wholesale { background: #f5ede5; color: var(--brown-mid); }
     .badge-hen-smoke { background: #fbe9e1; color: #8B4A2F; }
+    .badge-texas-faves { background: #f6e3e6; color: #7a1f2b; }
+    .badge-paid { background: #e6f4e6; color: #3a6e3a; }
+    .badge-unpaid { background: #fdf0dc; color: #a0600f; }
     .badge-converted { background: #e6f4e6; color: #3a6e3a; font-size: 0.68rem; padding: 2px 8px; }
 
     .lead-date { font-size: 0.7rem; color: var(--text-mid); white-space: nowrap; }
@@ -288,6 +291,7 @@
       <button class="filter-btn" data-type="csa">Farm Box / CSA</button>
       <button class="filter-btn" data-type="wholesale">Wholesale</button>
       <button class="filter-btn" data-type="hen-smoke">Hen Smoking (Thanksgiving)</button>
+      <button class="filter-btn" data-type="texas-faves">Texas Faves</button>
     </div>
     <div class="stats-bar" id="leadsStats"></div>
     <div class="grid" id="leadsGrid"><div class="loading">Loading leads...</div></div>
@@ -524,8 +528,8 @@
     grid.innerHTML = visible.map(leadCard).join('');
   }
 
-  function badgeClass(type) { return type === 'bni' ? 'badge-bni' : type === 'csa' ? 'badge-csa' : type === 'hen-smoke' ? 'badge-hen-smoke' : 'badge-wholesale'; }
-  function badgeLabel(type) { return type === 'bni' ? 'BNI Networking' : type === 'csa' ? 'Farm Box / CSA' : type === 'hen-smoke' ? 'Hen Smoking — Thanksgiving' : 'Wholesale'; }
+  function badgeClass(type) { return type === 'bni' ? 'badge-bni' : type === 'csa' ? 'badge-csa' : type === 'hen-smoke' ? 'badge-hen-smoke' : type === 'texas-faves' ? 'badge-texas-faves' : 'badge-wholesale'; }
+  function badgeLabel(type) { return type === 'bni' ? 'BNI Networking' : type === 'csa' ? 'Farm Box / CSA' : type === 'hen-smoke' ? 'Hen Smoking — Thanksgiving' : type === 'texas-faves' ? 'Texas Faves Bundle' : 'Wholesale'; }
 
   function getName(lead) {
     var d = lead.data || {};
@@ -541,6 +545,12 @@
       if (d.phone)     rows.push(['Phone',     '<a href="tel:' + esc(d.phone) + '">' + esc(d.phone) + '</a>']);
       if (d.chapter)   rows.push(['Chapter',   esc(d.chapter)]);
       if (d.location)  rows.push(['Location',  esc(d.location)]);
+    } else if (lead.type === 'texas-faves') {
+      rows.push(['Payment',   d.status === 'PAID' ? '<strong style="color:#3a6e3a;">PAID' + (d.amountPaid ? ' $' + (d.amountPaid / 100).toFixed(2) : '') + '</strong>' : '<strong style="color:#a0600f;">Awaiting payment</strong> — sent to pay screen, not paid yet']);
+      if (d.email)    rows.push(['Email',     '<a href="mailto:' + esc(d.email) + '">' + esc(d.email) + '</a>']);
+      if (d.phone)    rows.push(['Phone',     '<a href="tel:' + esc(d.phone) + '">' + esc(d.phone) + '</a>']);
+      if (d.source)   rows.push(['Heard About Us', esc(d.source) + (d.sourceDetail ? ' — ' + esc(d.sourceDetail) : '')]);
+      if (d.giftNote) rows.push(['Gift Note', 'To: ' + (esc(d.giftTo) || '—') + '<br>' + esc(d.giftNote) + '<br>From: ' + (esc(d.giftFrom) || '—')]);
     } else if (lead.type === 'hen-smoke') {
       rows.push(['Interested In', 'Having their hen/rooster smoked for Thanksgiving']);
       if (d.fullName) rows.push(['Full Name', esc(d.fullName)]);
@@ -582,6 +592,7 @@
         '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">' +
           '<span class="lead-badge ' + badgeClass(lead.type) + '">' + badgeLabel(lead.type) + '</span>' +
           convertedBadge +
+          (lead.type === 'texas-faves' ? (lead.data && lead.data.status === 'PAID' ? '<span class="lead-badge badge-paid">Paid ✓</span>' : '<span class="lead-badge badge-unpaid">Unpaid</span>') : '') +
         '</div>' +
         '<div style="display:flex;align-items:center;gap:8px;">' +
           '<span class="lead-date">' + fmt(lead.created_at) + '</span>' +

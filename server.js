@@ -1880,7 +1880,8 @@ app.post('/api/texas-faves/reserve', async (req, res) => {
   };
   if (!d.fullName) return res.status(400).json({ error: 'Enter your full name.' });
   if (d.phone.replace(/\D/g, '').length < 10) return res.status(400).json({ error: 'Enter a phone number we can reach you at.' });
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+  if (!/^[^\s@"'<>()]+@[^\s@"'<>()]+\.[^\s@"'<>()]+$/.test(d.email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+  if (!/^[0-9()+\-. ]+$/.test(d.phone)) return res.status(400).json({ error: 'Enter a phone number we can reach you at.' });
   if (!d.source) return res.status(400).json({ error: 'Let us know how you heard about us.' });
 
   const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket.remoteAddress || '';
@@ -1968,7 +1969,8 @@ async function handleTexasFavesPaid(session) {
     } catch (e) { console.error('[TexasFaves] lead update error:', e.message); }
   }
 
-  await sendEmail(`✅ Texas Faves bundle PAID ${total} — ${name} (${r?.after ?? '?'} left)`,
+  const oversold = r && r.before <= 0;   // paid after the last bundle was already sold
+  await sendEmail(`${oversold ? '⚠️ OVERSOLD — ' : '✅ '}Texas Faves bundle PAID ${total} — ${name} (${r?.after ?? '?'} left)`,
     `<h2 style="font-family:Georgia,serif;color:#2C3E2D;">Texas Faves Bundle — Payment Received</h2>
      <p><strong>Name:</strong> ${escHtml(name)}</p>
      <p><strong>Email:</strong> <a href="mailto:${escHtml(email)}">${escHtml(email)}</a></p>
@@ -1977,6 +1979,7 @@ async function handleTexasFavesPaid(session) {
      <p><strong>Heard about us:</strong> ${escHtml(heard)}</p>
      ${m.gift_note ? `<p><strong>Gift note:</strong> To: ${escHtml(m.gift_to) || '—'} — ${escHtml(m.gift_note)} — From: ${escHtml(m.gift_from) || '—'}</p>` : ''}
      <p><strong>Bundles left:</strong> ${r?.after ?? '?'}</p>
+     ${oversold ? '<p style="color:#b00020;"><strong>Stock was already 0 when this payment came in.</strong> Put together one more bundle or refund this order in Stripe.</p>' : ''}
      <p style="color:#888;font-size:12px;">Now in Orders (Online) and Customer Leads → Texas Faves. Stripe session: ${session.id}</p>`);
 
   if (email) {
@@ -2000,6 +2003,8 @@ async function handleTexasFavesPaid(session) {
 app.use((req, res, next) => {
   let p;
   try { p = decodeURIComponent(req.path).toLowerCase(); } catch { return res.sendStatus(400); }
+  if (p.includes('\0') || p.includes('\\')) return res.status(404).send('Not found');
+  p = path.posix.normalize(p.replace(/\/+/g, '/'));   // '//server.js', '/js/../server.js' → '/server.js'
   const blocked =
     p.split('/').some(seg => seg.startsWith('.')) ||              // .git, .env, .claude, .preview
     /\.(json|md|log|env|sql|sh|yml|yaml|lock)$/.test(p) ||        // data/config/notes

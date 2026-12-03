@@ -32,7 +32,7 @@ const SEED = [
   { id:'workshop-aug-27-breakfast', name:'Farm Breakfast for Dinner', category:'Workshops', stock:7, reorder_level:2, unit:'seat', price_cents:7500, cost_cents:0, allow_preorder:0, active:1 },
   { id:'workshop-sep-03-pasta',     name:'Homemade Pasta Making',     category:'Workshops', stock:7, reorder_level:2, unit:'seat', price_cents:7500, cost_cents:0, allow_preorder:0, active:1 },
   // texasfaves.com — separate gift-bundle site; its reserve form posts to /api/texas-faves/reserve
-  { id:'texas-faves-bundle', name:'Texas Faves Holiday Bundle', category:'Texas Faves', stock:30, reorder_level:5, unit:'bundle', price_cents:11000, cost_cents:0, allow_preorder:0, active:1 },
+  { id:'texas-faves-bundle', name:'Texas Faves Holiday Bundle', category:'Texas Faves', stock:30, reorder_level:5, unit:'bundle', price_cents:11500, cost_cents:0, allow_preorder:0, active:1 },
 ];
 
 // ─── PostgreSQL store ────────────────────────────────────────────────────────

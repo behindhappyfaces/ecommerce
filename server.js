@@ -1697,8 +1697,8 @@ app.post('/api/veggie-signup', express.json(), async (req, res) => {
   }
 
   sendEmail(
-    `🌱 Vegetable Subscription signup: ${cleanName}`,
-    `<p><strong>${escHtml(cleanName)}</strong> planted a seat for the Vegetable Subscription.</p>
+    `🧺 Vegetable Subscription waitlist: ${cleanName}`,
+    `<p><strong>${escHtml(cleanName)}</strong> joined the Vegetable Subscription waitlist.</p>
      <p>Email: ${escHtml(cleanEmail)}${phone ? '<br>Phone: ' + escHtml(String(phone).trim()) : ''}</p>
      <p>${escHtml(notes || 'No preferences selected')}</p>`
   ).catch(e => console.warn('[VeggieSignup] admin email failed:', e.message));
@@ -1706,13 +1706,13 @@ app.post('/api/veggie-signup', express.json(), async (req, res) => {
   const firstName = cleanName.split(/\s+/)[0];
   sendEmailTo(
     cleanEmail,
-    'Your seat is planted 🌱 Heart of Texas Organics',
+    "You're on the vegetable subscription waitlist | Heart of Texas Organics",
     `<div style="font-family:Georgia,serif;max-width:560px;margin:0 auto;padding:32px 24px;background:#F5F0E8;color:#2A2A2A;">
        <p style="font-family:Arial,sans-serif;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#8B4A2F;margin:0 0 12px;">Vegetable Subscription</p>
-       <h1 style="font-weight:normal;color:#2C3E2D;font-size:28px;margin:0 0 16px;">Your seat is planted, ${escHtml(firstName)}.</h1>
-       <p style="line-height:1.7;">Thank you for wanting to eat from our land. Our vegetable subscription is still growing,
-         and you'll be among the first to hear when the first harvest boxes are ready, before we open it to everyone.</p>
-       ${picks.length ? `<p style="line-height:1.7;"><strong>Your row:</strong> ${escHtml(picks.join(', '))}</p>` : ''}
+       <h1 style="font-weight:normal;color:#2C3E2D;font-size:28px;margin:0 0 16px;">You're on the list, ${escHtml(firstName)}.</h1>
+       <p style="line-height:1.7;">Thank you for wanting to eat from our land. Our vegetable subscription boxes (fresh-picked produce from our farm)
+         aren't open yet, and you'll be among the first to hear when they are, before we open it to everyone.</p>
+       ${picks.length ? `<p style="line-height:1.7;"><strong>Vegetables you'd love:</strong> ${escHtml(picks.join(', '))}</p>` : ''}
        ${basketLabel ? `<p style="line-height:1.7;"><strong>Basket size:</strong> ${escHtml(basketLabel)}</p>` : ''}
        <p style="line-height:1.7;">Changed your mind about what you'd like? Just reply to this email and tell us.</p>
        <p style="line-height:1.7;margin-top:28px;">Real food, made by real people.<br><em>Heart of Texas Organics</em></p>

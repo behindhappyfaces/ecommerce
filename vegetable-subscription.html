@@ -4,11 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Vegetable Subscription Box, Central Texas | Heart of Texas Organics</title>
-  <meta name="description" content="Farm-grown vegetables from our Texas garden: tomatoes, okra, squash, peppers and more. Join the interest list for the Heart of Texas Organics vegetable subscription." />
+  <meta name="description" content="A vegetable subscription box from Heart of Texas Organics: fresh-picked tomatoes, okra, squash, peppers and more, grown on our Texas farm. Join the waitlist." />
   <link rel="canonical" href="https://www.heartoftexasorganics.com/vegetable-subscription.html" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="Plant Your Seat: Vegetable Subscription | Heart of Texas Organics" />
-  <meta property="og:description" content="Pick the vegetables you'd love from our garden and be first to know when harvest boxes open." />
+  <meta property="og:title" content="Vegetable Subscription Box | Heart of Texas Organics" />
+  <meta property="og:description" content="Fresh-picked vegetables from our farm, boxed up for you on a regular schedule. Tell us what you'd love and be first to know when subscriptions open." />
   <meta property="og:image" content="https://www.heartoftexasorganics.com/images/harvest.webp" />
   <meta property="og:url" content="https://www.heartoftexasorganics.com/vegetable-subscription.html" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -37,83 +37,51 @@
     .veg-step__title { font-family: var(--font-serif); font-weight: 400; font-size: 1.6rem; color: var(--color-green); margin: 6px 0 6px; }
     .veg-step__hint { font-family: var(--font-sans); font-size: 0.88rem; color: var(--color-text-muted); margin-bottom: 22px; }
 
-    /* Seed packets */
+    /* Vegetable picker tiles */
     .packets { display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; }
     .packet {
       --swatch: #C4714A;
-      position: relative; cursor: pointer; border: 1px solid #d9ccb4; border-radius: 3px;
-      background: linear-gradient(180deg, #efe4cf 0%, #e6d7bb 100%);
-      padding: 0 0 12px; text-align: center; font-family: var(--font-serif); color: var(--color-green);
-      transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease; overflow: hidden;
+      position: relative; cursor: pointer; border: 1.5px solid var(--color-cream-dark); border-radius: 8px;
+      background: var(--color-white); padding: 16px 6px 14px; text-align: center; font-family: var(--font-serif); color: var(--color-green);
+      transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease;
     }
-    .packet::before { /* torn top edge */
-      content: ""; display: block; height: 8px;
-      background: radial-gradient(circle at 5px 0, transparent 5px, #d9ccb4 5px) repeat-x; background-size: 10px 8px; opacity: 0.5;
+    .packet__art {
+      display: block; width: 40px; height: 40px; margin: 0 auto 10px; border-radius: 50%; background: var(--swatch);
+      box-shadow: inset -5px -6px 0 rgba(0,0,0,0.14), inset 4px 4px 0 rgba(255,255,255,0.18);
     }
-    .packet__art { display: block; height: 54px; margin: 6px 12px 10px; border-radius: 2px; background: var(--swatch); position: relative; }
-    .packet__art::after { /* little sprout illustration */
-      content: ""; position: absolute; left: 50%; bottom: 10px; width: 3px; height: 22px; background: rgba(250, 250, 245, 0.85); transform: translateX(-50%); border-radius: 2px;
-      box-shadow: -8px -8px 0 -1px transparent;
-    }
-    .packet__art::before {
-      content: ""; position: absolute; left: 50%; bottom: 26px; width: 22px; height: 12px; transform: translateX(-50%);
-      background: radial-gradient(ellipse at 25% 60%, rgba(250,250,245,0.85) 45%, transparent 47%), radial-gradient(ellipse at 75% 40%, rgba(250,250,245,0.85) 45%, transparent 47%);
-    }
-    .packet__name { display: block; font-size: 0.95rem; line-height: 1.2; padding: 0 6px; }
+    .packet__name { display: block; font-size: 0.95rem; line-height: 1.2; padding: 0 4px; }
     .packet__sub { display: block; font-family: var(--font-sans); font-size: 0.62rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-text-muted); margin-top: 4px; }
-    .packet:hover { transform: translateY(-3px) rotate(-1deg); box-shadow: 0 10px 20px rgba(44, 62, 45, 0.12); }
+    .packet:hover { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(44, 62, 45, 0.1); }
     .packet:focus-visible { outline: 2px solid var(--color-rust); outline-offset: 3px; }
-    .packet[aria-pressed="true"] { border-color: var(--color-green); background: linear-gradient(180deg, #e3ead9 0%, #d6e0c8 100%); }
+    .packet[aria-pressed="true"] { border-color: var(--color-green); background: #eef2e8; }
     .packet[aria-pressed="true"]::after {
-      content: "✓ Planted"; position: absolute; top: 12px; right: -30px; transform: rotate(35deg);
-      background: var(--color-green); color: var(--color-cream); font-family: var(--font-sans); font-size: 0.55rem; letter-spacing: 0.1em; text-transform: uppercase; padding: 3px 32px;
+      content: "✓"; position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; border-radius: 50%;
+      background: var(--color-green); color: var(--color-cream); font-family: var(--font-sans); font-size: 0.7rem; line-height: 20px; text-align: center;
     }
 
-    /* Garden bed */
+    /* Harvest box (crate) */
     .bed-wrap { margin-top: 28px; }
     .bed {
-      position: relative; min-height: 150px; border-radius: 4px; overflow: hidden;
+      position: relative; min-height: 140px; border-radius: 6px; overflow: hidden;
       background:
-        radial-gradient(circle at 12% 70%, rgba(0,0,0,0.12) 1.5px, transparent 2px) 0 0 / 22px 18px,
-        radial-gradient(circle at 60% 30%, rgba(255,255,255,0.06) 1.5px, transparent 2px) 0 0 / 30px 24px,
-        linear-gradient(180deg, #6b4a32 0%, #553825 55%, #45301f 100%);
-      box-shadow: inset 0 8px 0 rgba(0,0,0,0.12);
-      display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 4px; padding: 26px 18px 16px;
-    }
-    .bed::before { /* wooden bed frame */
-      content: ""; position: absolute; inset: 0; border: 8px solid #8a6a46; border-radius: 4px; pointer-events: none;
-      box-shadow: inset 0 0 0 1px rgba(0,0,0,0.15);
+        repeating-linear-gradient(180deg, transparent 0 34px, rgba(120, 86, 52, 0.18) 34px 36px),
+        linear-gradient(180deg, #e9d6b4 0%, #dcc29a 100%);
+      border: 6px solid #b08a5a;
+      display: flex; flex-wrap: wrap; align-content: flex-start; gap: 10px; padding: 22px 18px;
     }
     .bed__empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 20px;
-      font-family: var(--font-serif); font-style: italic; color: rgba(245, 240, 232, 0.75); font-size: 1rem; transition: opacity 0.4s ease; }
+      font-family: var(--font-serif); font-style: italic; color: #6b4f3a; font-size: 1rem; transition: opacity 0.3s ease; }
     .bed.has-plants .bed__empty { opacity: 0; }
-    .plant { position: relative; width: 82px; height: 108px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
-    .plant__sprout { position: relative; width: 4px; height: 0; background: #7fa35a; border-radius: 2px; animation: grow 0.9s cubic-bezier(.2,.9,.3,1.2) forwards; margin-bottom: 2px; }
-    .plant__sprout::before, .plant__sprout::after {
-      content: ""; position: absolute; top: 0; width: 18px; height: 10px; background: #8fbf5f; border-radius: 100% 0;
-      transform-origin: bottom center; opacity: 0; animation: leaf 0.5s 0.6s ease forwards;
+    .plant {
+      display: inline-flex; align-items: center; gap: 8px; background: var(--color-white); border-radius: 100px;
+      padding: 7px 14px 7px 8px; box-shadow: 0 2px 0 rgba(90, 60, 30, 0.25);
+      font-family: var(--font-serif); font-size: 0.9rem; color: var(--color-green); animation: pop 0.3s ease;
     }
-    .plant__sprout::before { right: 2px; transform: rotate(-25deg) scale(0.4); }
-    .plant__sprout::after { left: 2px; border-radius: 0 100%; transform: rotate(25deg) scale(0.4); }
-    .plant__stake {
-      background: #d4ba8a; color: #3a2a18; font-family: var(--font-serif); font-style: italic; font-size: 0.72rem; line-height: 1.1;
-      padding: 4px 6px; border-radius: 2px; max-width: 80px; text-align: center; box-shadow: 0 2px 0 rgba(0,0,0,0.25);
-      transform: rotate(-4deg); opacity: 0; animation: pop 0.35s 0.2s ease forwards; position: relative; z-index: 1;
-    }
-    .plant:nth-child(even) .plant__stake { transform: rotate(3deg); }
-    .plant.is-leaving { animation: wilt 0.35s ease forwards; }
-    @keyframes grow { to { height: 44px; } }
-    @keyframes leaf { to { opacity: 1; transform: rotate(var(--r, -25deg)) scale(1); } }
-    .plant__sprout::after { --r: 25deg; }
-    @keyframes pop { from { opacity: 0; transform: translateY(8px) rotate(-4deg); } to { opacity: 1; transform: translateY(0) rotate(-4deg); } }
-    @keyframes wilt { to { opacity: 0; transform: scale(0.6) translateY(20px); } }
+    .plant__dot { width: 18px; height: 18px; border-radius: 50%; background: var(--swatch, #8aa35a); box-shadow: inset -3px -3px 0 rgba(0,0,0,0.14); flex-shrink: 0; }
+    .plant.is-leaving { animation: leave 0.3s ease forwards; }
+    @keyframes pop { from { opacity: 0; transform: translateY(-10px) scale(0.9); } to { opacity: 1; transform: none; } }
+    @keyframes leave { to { opacity: 0; transform: scale(0.7); } }
     .bed__count { font-family: var(--font-sans); font-size: 0.78rem; color: var(--color-text-muted); margin-top: 10px; }
-
-    /* Rain on success */
-    .bed.is-watered .drop { position: absolute; top: -20px; width: 2px; height: 14px; background: rgba(190, 220, 240, 0.8); border-radius: 2px; animation: rain 0.9s linear forwards; }
-    @keyframes rain { to { transform: translateY(190px); opacity: 0; } }
-    .bed.is-watered .plant__sprout { animation: grow-big 1.2s 0.6s ease forwards; height: 44px; }
-    @keyframes grow-big { to { height: 64px; } }
 
     /* Baskets */
     .baskets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
@@ -183,19 +151,17 @@
       .veg-intro { padding: 56px 0 24px; }
       .veg-card { padding: 28px 18px; }
       .packets { grid-template-columns: repeat(3, 1fr); gap: 10px; }
-      .packet__art { height: 44px; margin: 6px 8px 8px; }
+      .packet__art { width: 34px; height: 34px; }
       .packet__name { font-size: 0.82rem; }
-      .packet[aria-pressed="true"]::after { font-size: 0.48rem; padding: 2px 30px; top: 7px; right: -36px; }
       .baskets { grid-template-columns: repeat(2, 1fr); }
       .veg-form { grid-template-columns: 1fr; }
-      .plant { width: 70px; }
       .veg-expect__grid { grid-template-columns: 1fr; gap: 28px; }
       .veg-expect__photo { grid-template-columns: 1fr; }
       .veg-expect__photo img { height: 220px; }
       .veg-submit { width: 100%; }
     }
     @media (prefers-reduced-motion: reduce) {
-      .plant__sprout, .plant__sprout::before, .plant__sprout::after, .plant__stake, .plant.is-leaving, .bed.is-watered .drop, .veg-success.show { animation-duration: 0.01ms !important; animation-delay: 0s !important; }
+      .plant, .plant.is-leaving, .veg-success.show { animation-duration: 0.01ms !important; animation-delay: 0s !important; }
       .packet:hover, .basket label:hover { transform: none; }
     }
   </style>
@@ -239,24 +205,25 @@
       <div class="container veg-intro__grid">
         <div>
           <p class="eyebrow">Coming Soon · Vegetable Subscription</p>
-          <h1 class="veg-intro__title" id="veg-title">Plant your seat at<br><em>our garden table.</em></h1>
+          <h1 class="veg-intro__title" id="veg-title">Fresh vegetables,<br><em>harvested for your table.</em></h1>
           <p class="veg-intro__body">
-            The same garden that started it all is growing into a vegetable subscription. Tomatoes still warm from the vine,
-            okra, peppers, squash, greens, all grown without synthetic pesticides and picked the week it comes to you.
+            A recurring box of fresh vegetables picked on our farm: tomatoes still warm from the vine,
+            okra, peppers, squash, greens, all grown without synthetic pesticides and harvested the week it comes to you.
+            We do the growing. You get the harvest, ready to cook.
           </p>
           <p class="veg-intro__body" style="margin-top:14px;">
-            Boxes aren't open yet. Fill a garden row with what you'd love to eat, and we'll save you a seat
+            Subscriptions aren't open yet. Tell us which vegetables you'd love in your box, and we'll save your spot
             and let you know before anyone else.
           </p>
         </div>
         <div class="veg-intro__photo">
           <img src="images/harvest.webp" alt="A summer harvest from our garden: tomatoes, peppers, okra, eggplant, squash and zucchini" width="1800" height="1136" loading="eager" />
-          <p class="veg-intro__tag">Picked from our garden. This is what a real harvest looks like.</p>
+          <p class="veg-intro__tag">Picked on our farm. This is what goes in your box.</p>
         </div>
       </div>
     </section>
 
-    <!-- THE GARDEN SIGNUP -->
+    <!-- WAITLIST SIGNUP -->
     <section class="veg-steps" aria-label="Vegetable subscription sign up">
       <div class="container">
         <div class="veg-card">
@@ -265,15 +232,15 @@
               <!-- Step 1 -->
               <div class="veg-step">
                 <p class="veg-step__num">Step 1</p>
-                <h2 class="veg-step__title">Fill your garden row</h2>
-                <p class="veg-step__hint">Tap the seed packets you'd love to see in your box. Pick as many as you like. This helps us decide what to plant.</p>
+                <h2 class="veg-step__title">Fill your harvest box</h2>
+                <p class="veg-step__hint">Tap the vegetables you'd love to find in your box. Pick as many as you like. It helps us plan what goes into each delivery.</p>
                 <div class="packets" id="packets" role="group" aria-label="Vegetables you'd like"></div>
 
                 <div class="bed-wrap">
-                  <div class="bed" id="bed" aria-live="polite" aria-label="Your garden row">
-                    <p class="bed__empty">Your row is bare soil. Tap a seed packet to plant it.</p>
+                  <div class="bed" id="bed" aria-live="polite" aria-label="Your harvest box">
+                    <p class="bed__empty">Your box is empty. Tap a vegetable to add it.</p>
                   </div>
-                  <p class="bed__count" id="bedCount">0 planted</p>
+                  <p class="bed__count" id="bedCount">0 in your box</p>
                 </div>
               </div>
 
@@ -317,7 +284,7 @@
               <!-- Step 3 -->
               <div class="veg-step" style="margin-bottom:0;">
                 <p class="veg-step__num">Step 3</p>
-                <h2 class="veg-step__title">Save your seat</h2>
+                <h2 class="veg-step__title">Save your spot</h2>
                 <p class="veg-step__hint">We'll email you when the first harvest boxes open, before we announce them anywhere else.</p>
                 <div class="veg-form">
                   <div class="veg-field">
@@ -342,7 +309,7 @@
                   </div>
                   <p class="veg-msg" id="vegMsg" role="alert"></p>
                   <div class="veg-submit-row">
-                    <button class="veg-submit" id="vegSubmit" type="submit">Plant My Seat 🌱</button>
+                    <button class="veg-submit" id="vegSubmit" type="submit">Join the Waitlist</button>
                     <p class="veg-fine">No spam, ever. Just a note when boxes open.</p>
                   </div>
                 </div>
@@ -352,7 +319,7 @@
 
           <div class="veg-success" id="vegSuccess" role="status" tabindex="-1">
             <p class="eyebrow">You're on the list</p>
-            <h2 class="veg-success__title" id="vegSuccessTitle">Your seat is planted.</h2>
+            <h2 class="veg-success__title" id="vegSuccessTitle">Your spot is saved.</h2>
             <p class="veg-success__body" id="vegSuccessBody">We just sent you a confirmation email. When the first harvest boxes are ready, you'll hear from us first.</p>
             <button class="veg-success__share" id="vegShare" type="button">Share with a friend who loves to cook</button>
           </div>
@@ -368,15 +335,15 @@
         <div class="veg-expect__grid">
           <div>
             <h3>Grown, not shipped in</h3>
-            <p>Every vegetable comes out of our own garden rows. No synthetic pesticides, herbicides, or fertilizers. Same standard as everything else we make.</p>
+            <p>Every vegetable in your box is grown and picked on our own farm. No synthetic pesticides, herbicides, or fertilizers. Same standard as everything else we make.</p>
           </div>
           <div>
             <h3>Whatever the season gives</h3>
             <p>Your box follows the Texas growing season: tomatoes and okra in the heat, greens and squash when it cools. Real food on real time.</p>
           </div>
           <div>
-            <h3>First seats go to you</h3>
-            <p>A garden only grows so much. People on this list hear about openings first and get first pick of the earliest boxes.</p>
+            <h3>First boxes go to you</h3>
+            <p>Each harvest only goes so far. People on this list hear about openings first and get first pick of the earliest boxes.</p>
           </div>
         </div>
         <div class="veg-expect__photo">
@@ -461,29 +428,18 @@
         var p = document.createElement('div');
         p.className = 'plant';
         p.id = 'plant-' + slug(name);
-        p.innerHTML = '<span class="plant__sprout" aria-hidden="true"></span><span class="plant__stake"></span>';
-        p.querySelector('.plant__stake').textContent = name;
+        p.style.setProperty('--swatch', btn.style.getPropertyValue('--swatch'));
+        p.innerHTML = '<span class="plant__dot" aria-hidden="true"></span><span class="plant__name"></span>';
+        p.querySelector('.plant__name').textContent = name;
         bed.appendChild(p);
       } else {
         picked.splice(i, 1);
         btn.setAttribute('aria-pressed', 'false');
         var el = document.getElementById('plant-' + slug(name));
-        if (el) { el.classList.add('is-leaving'); setTimeout(function () { el.remove(); }, 350); }
+        if (el) { el.classList.add('is-leaving'); setTimeout(function () { el.remove(); }, 300); }
       }
       bed.classList.toggle('has-plants', picked.length > 0);
-      countEl.textContent = picked.length + ' planted' + (picked.length >= 6 ? ', now that’s a garden!' : '');
-    }
-
-    function water() {
-      bed.classList.add('is-watered');
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      for (var i = 0; i < 40; i++) {
-        var d = document.createElement('span');
-        d.className = 'drop';
-        d.style.left = (Math.random() * 100) + '%';
-        d.style.animationDelay = (Math.random() * 0.8) + 's';
-        bed.appendChild(d);
-      }
+      countEl.textContent = picked.length + ' in your box' + (picked.length >= 6 ? ', now that’s a full box!' : '');
     }
 
     var form = document.getElementById('vegForm');
@@ -503,7 +459,7 @@
       var basketEl = form.querySelector('input[name="basket"]:checked');
 
       submit.disabled = true;
-      submit.textContent = 'Planting…';
+      submit.textContent = 'Saving…';
       try {
         var res = await fetch('/api/veggie-signup', {
           method: 'POST',
@@ -517,14 +473,13 @@
         if (!res.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
 
         var first = name.split(/\s+/)[0];
-        document.getElementById('vegSuccessTitle').textContent = 'Your seat is planted, ' + first + '.';
-        // Collapse steps 2–3, keep the planted row visible, then let it rain
+        document.getElementById('vegSuccessTitle').textContent = 'Your spot is saved, ' + first + '.';
+        // Collapse steps 2–3 and keep the filled box visible
         form.querySelectorAll('.veg-step').forEach(function (s, idx) { if (idx > 0) s.style.display = 'none'; });
         document.querySelector('.veg-step .veg-step__hint').style.display = 'none';
         packetsEl.style.display = 'none';
-        document.querySelector('.veg-step .veg-step__title').textContent = picked.length ? 'Your garden row' : 'Your seat at the table';
-        if (!picked.length) document.querySelector('.bed__empty').textContent = 'We’ll plant whatever the season gives.';
-        water();
+        document.querySelector('.veg-step .veg-step__title').textContent = picked.length ? 'Your harvest box' : 'Your spot on the list';
+        if (!picked.length) document.querySelector('.bed__empty').textContent = 'We’ll fill it with whatever’s in season.';
         var ok = document.getElementById('vegSuccess');
         ok.classList.add('show');
         ok.focus({ preventScroll: true });
@@ -533,13 +488,13 @@
       } catch (err) {
         msg.textContent = err.message;
         submit.disabled = false;
-        submit.textContent = 'Plant My Seat 🌱';
+        submit.textContent = 'Join the Waitlist';
       }
     });
 
     document.getElementById('vegShare').addEventListener('click', async function () {
       var url = 'https://www.heartoftexasorganics.com/vegetable-subscription.html';
-      var text = 'I just saved a seat for the Heart of Texas Organics vegetable subscription. Come plant yours!';
+      var text = 'I just joined the waitlist for the Heart of Texas Organics vegetable subscription: fresh farm vegetables, boxed up and ready to cook. Join me!';
       if (navigator.share) {
         try { await navigator.share({ title: 'Heart of Texas Organics vegetable subscription', text: text, url: url }); } catch (e) {}
       } else if (navigator.clipboard) {

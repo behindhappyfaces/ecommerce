@@ -11,7 +11,7 @@ const PRODUCTS = {
   'whole-chicken':      { name: 'Whole Chicken',       price: 4900, subPrice: null, image: 'images/chicken.webp' },
   'cultured-butter':    { name: 'Real Cream Butter',   price: 1700, subPrice: null, image: 'images/butter.webp' },
   'farm-eggs':          { name: 'Farm Eggs (1 dozen)', price: 1300, subPrice: null, image: 'images/eggs.webp' },
-  'chicken-sausage-plain': { name: 'Chicken Sausage (8 patties)',       price: 1800, subPrice: null, image: 'images/placeholder.svg' },
+  'chicken-sausage-plain': { name: 'Seasoned Italian Chicken Sausage (8 patties)', price: 1800, subPrice: null, image: 'images/placeholder.svg' },
   'chicken-sausage-apple': { name: 'Chicken Apple Sausage (8 patties)', price: 2400, subPrice: null, image: 'images/placeholder.svg' },
   'harvest-basket':        { name: 'Harvest Basket',        price: 0, subPrice: null, image: 'images/harvest.webp' },
   'thanksgiving-turkey':   { name: 'Thanksgiving Turkey',   price: 10000, subPrice: null, image: 'images/chicken.webp' },
@@ -2643,7 +2643,7 @@ const BOX_CONTENTS = {
   'breakfast-bundle': {
     label: 'Farm Breakfast Bundle',
     items: [
-      { id: 'chicken-sausage-plain', name: 'Chicken Sausage Patties — over 1 lb', swapGroup: null },
+      { id: 'chicken-sausage-plain', name: 'Seasoned Italian Chicken Sausage Patties — over 1 lb', swapGroup: null },
       { id: 'cinnamon-rolls',        name: 'Cinnamon Rolls — ½ Dozen',            swapGroup: null, subtitle: 'With cream cheese frosting' },
       { id: 'farm-eggs',             name: 'Pasture-Raised Eggs — 1 Dozen',       swapGroup: null },
     ],

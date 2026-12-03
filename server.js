@@ -1919,7 +1919,6 @@ app.post('/api/texas-faves/reserve', async (req, res) => {
       mode: 'payment',
       payment_method_types: ['card'],
       line_items: [{ price_data: { currency: 'usd', product_data: { name: 'Texas Faves Holiday Bundle', description: 'Local pickup' }, unit_amount: priceCents }, quantity: 1 }],
-      customer_email: d.email,
       allow_promotion_codes: false,
       metadata: {
         site: 'texasfaves', lead_id: String(lead.id), inventory_id: TF_PRODUCT_ID,

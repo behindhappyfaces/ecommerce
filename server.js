@@ -1883,22 +1883,32 @@ function tfPayouts() {
   } catch { return []; }
 }
 const TF_TOKEN_DAYS = 180;
+// Signed with a server-only secret the team never sees; the codes are mixed in
+// so changing either code signs everyone out.
 function tfTokenKey() {
-  return 'tf-sales-v1|' + (process.env.TF_SALES_PASSWORD || '') + '|' + (process.env.TF_SALES_OWNER_CODE || '');
+  const secret = process.env.SESSION_SECRET || process.env.ADMIN_PASSWORD || '';
+  if (secret.length < 12) return null;
+  return 'tf-sales-v2|' + secret + '|' + crypto.createHash('sha256')
+    .update((process.env.TF_SALES_PASSWORD || '') + '|' + (process.env.TF_SALES_OWNER_CODE || '')).digest('hex');
 }
+const tfOwnerEnabled = () => (process.env.TF_SALES_OWNER_CODE || '').length >= 16;
 function tfMakeToken(name, owner) {
+  const key = tfTokenKey();
+  if (!key) throw new Error('No server secret set (SESSION_SECRET / ADMIN_PASSWORD)');
   const body = Buffer.from(JSON.stringify({ n: name, o: owner ? 1 : 0, e: Date.now() + TF_TOKEN_DAYS * 864e5 })).toString('base64url');
-  return body + '.' + crypto.createHmac('sha256', tfTokenKey()).update(body).digest('base64url');
+  return body + '.' + crypto.createHmac('sha256', key).update(body).digest('base64url');
 }
 function tfReadToken(token) {
   const [body, sig] = String(token || '').split('.');
-  if (!body || !sig || (process.env.TF_SALES_PASSWORD || '').length < 16) return null;
-  const good = crypto.createHmac('sha256', tfTokenKey()).update(body).digest('base64url');
+  const key = tfTokenKey();
+  if (!body || !sig || !key || (process.env.TF_SALES_PASSWORD || '').length < 16) return null;
+  const good = crypto.createHmac('sha256', key).update(body).digest('base64url');
   const a = Buffer.from(sig), b = Buffer.from(good);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   try {
     const d = JSON.parse(Buffer.from(body, 'base64url').toString());
-    return Date.now() < d.e ? { name: d.n, owner: !!d.o } : null;
+    if (!(Date.now() < d.e && d.e <= Date.now() + TF_TOKEN_DAYS * 864e5)) return null;
+    return { name: d.n, owner: !!d.o && tfOwnerEnabled() };
   } catch { return null; }
 }
 function tfClientIp(req) {   // rightmost X-Forwarded-For hop is the one Render's proxy added
@@ -1959,7 +1969,7 @@ app.post('/api/texas-faves/sales/login', async (req, res) => {
   const owner = process.env.TF_SALES_OWNER_CODE || '';
   const hash = s => crypto.createHash('sha256').update(s).digest();
   const isTeam = team.length >= 16 && crypto.timingSafeEqual(hash(code), hash(team));
-  const isOwner = owner.length >= 16 && crypto.timingSafeEqual(hash(code), hash(owner));
+  const isOwner = tfOwnerEnabled() && crypto.timingSafeEqual(hash(code), hash(owner));
   if (!isTeam && !isOwner) {
     if (!rec || now >= rec.resetAt) tfSalesFails.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 });
     else rec.count++;
@@ -1968,8 +1978,11 @@ app.post('/api/texas-faves/sales/login', async (req, res) => {
     return res.status(401).json({ error: 'Wrong code.' });
   }
   tfSalesFails.delete(ip);
+  let token;
+  try { token = tfMakeToken(name, isOwner); }
+  catch (e) { console.error('[TexasFaves] sales login:', e.message); return res.status(500).json({ error: 'Sign-in is not set up yet.' }); }
   await tfLogAccess(req, name, isOwner ? 'Signed in (owner)' : 'Signed in');
-  res.json({ token: tfMakeToken(name, isOwner), name, owner: isOwner });
+  res.json({ token, name, owner: isOwner });
 });
 
 app.get('/api/texas-faves/sales', async (req, res) => {

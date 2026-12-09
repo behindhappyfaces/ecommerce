@@ -1937,6 +1937,39 @@ app.post('/api/texas-faves/reserve', async (req, res) => {
   }
 });
 
+// Shared Google Sheet of bundles sold. A Google Apps Script web app on the sheet
+// (TF_SHEET_WEBHOOK_URL) appends rows; TF_SHEET_SECRET must match the script.
+// The script skips refs it already has, so re-sending is safe.
+function tfSendToSheet(sales) {
+  const url = process.env.TF_SHEET_WEBHOOK_URL;
+  if (!url || !sales.length) return Promise.resolve();
+  return fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ secret: process.env.TF_SHEET_SECRET || '', sales }),
+  }).then(r => r.text()).then(t => {
+    if (!/"ok":true/.test(t)) console.error('[TexasFaves] sheet sync failed:', t.slice(0, 200));
+  }).catch(err => console.error('[TexasFaves] sheet sync error:', err.message));
+}
+
+// On startup, send every past Texas Faves sale so the sheet has full history.
+async function tfBackfillSheet() {
+  if (!process.env.TF_SHEET_WEBHOOK_URL) return;
+  try {
+    const orders = await readOrdersDB();
+    const sales = Object.values(orders)
+      .filter(o => o.source === 'texasfaves')
+      .sort((a, b) => new Date(a.created || 0) - new Date(b.created || 0))
+      .map(o => ({
+        ref: o.sessionId, date: o.created, name: o.customerName || '',
+        qty: (o.items || []).reduce((n, i) => n + (i.qty || 0), 0) || 1,
+        amount: (o.total || 0) / 100,
+        heard: ((o.customerNotes || '').split('Heard about us: ')[1] || '').trim(),
+      }));
+    await tfSendToSheet(sales);
+  } catch (e) { console.error('[TexasFaves] sheet backfill error:', e.message); }
+}
+setTimeout(tfBackfillSheet, 15000);
+
 async function handleTexasFavesPaid(session) {
   if (session.payment_status !== 'paid') return;
   if (await db.hasTransaction(session.id, TF_PRODUCT_ID)) return; // webhook retry — already recorded
@@ -1967,6 +2000,11 @@ async function handleTexasFavesPaid(session) {
       if (lead) await db.updateLead(leadId, { data: { ...(lead.data || {}), status: 'PAID', paidAt: new Date().toISOString(), amountPaid: session.amount_total } });
     } catch (e) { console.error('[TexasFaves] lead update error:', e.message); }
   }
+
+  tfSendToSheet([{
+    ref: session.id, date: new Date().toISOString(), name, qty: 1,
+    amount: (session.amount_total || 0) / 100, heard,
+  }]);
 
   const oversold = r && r.before <= 0;   // paid after the last bundle was already sold
   await sendEmail(`${oversold ? '⚠️ OVERSOLD — ' : '✅ '}Texas Faves bundle PAID ${total} — ${name} (${r?.after ?? '?'} left)`,

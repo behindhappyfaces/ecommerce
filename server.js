@@ -1849,7 +1849,6 @@ const TF_PRODUCT_ID = 'texas-faves-bundle';
 const TF_PICKUP = {
   'BNI holiday party': 'Bring to this year’s BNI holiday party',
   'Prevail': 'Pick up at Prevail — 11719 Bee Cave Rd, Suite 200, Bee Cave, TX 78738 (after Dec 13)',
-  'Other local pickup': 'Other local pickup (we’ll contact them)',
 };
 const TF_SITE = 'https://texasfaves.com';
 const TF_ORIGINS = ['https://texasfaves.com', 'https://www.texasfaves.com', 'https://texas-faves.netlify.app'];

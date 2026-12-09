@@ -1848,6 +1848,7 @@ const TF_PRODUCT_ID = 'texas-faves-bundle';
 // Pickup choices on the texasfaves.com form (value → label shown everywhere)
 const TF_PICKUP = {
   'BNI holiday party': 'Bring to this year’s BNI holiday party',
+  'Prevail': 'Pick up at Prevail — 11719 Bee Cave Rd, Suite 200, Bee Cave, TX 78738 (after Dec 13)',
   'Other local pickup': 'Other local pickup (we’ll contact them)',
 };
 const TF_SITE = 'https://texasfaves.com';
@@ -2195,7 +2196,9 @@ async function handleTexasFavesPaid(session) {
          <h2 style="color:#7a1f2b;margin:0 0 16px;">You're all set! 🎁</h2>
          <p>Hi ${escHtml(name)},</p>
          <p>Thank you! Your payment of <strong>${total}</strong> for the Texas Faves Holiday Bundle went through.</p>
-         <p><strong>Pickup:</strong> ${/BNI/.test(m.pickup || '') ? "We'll bring your bundle to this year's BNI holiday party." : "We'll contact you with the pickup date, time and spot."}</p>
+         <p><strong>Pickup:</strong> ${/BNI/.test(m.pickup || '') ? "We'll bring your bundle to this year's BNI holiday party."
+            : /Prevail/.test(m.pickup || '') ? "Pick up your bundle at Prevail, 11719 Bee Cave Rd, Suite 200, Bee Cave, TX 78738, any time after December 13."
+            : "We'll contact you with the pickup date, time and spot."}</p>
          ${m.gift_note ? `<p><strong>Your gift note:</strong> ${escHtml(m.gift_note)}</p>` : ''}
          <p>Questions? Just reply to this email.</p>
          <p style="margin-top:24px;">Happy holidays,<br>Texas Faves</p>

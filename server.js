@@ -1871,20 +1871,27 @@ app.get('/api/texas-faves/stock', async (req, res) => {
 // Private "Bundles Sold" list for texasfaves.com/sales. One shared password
 // (env TF_SALES_PASSWORD) sent in the X-Sales-Password header.
 const tfSalesFails = new Map();   // ip → { count, resetAt }
+let tfSalesGlobal = { count: 0, resetAt: 0 };   // all wrong tries, any IP (IPs can be faked)
 app.get('/api/texas-faves/sales', async (req, res) => {
   tfCors(req, res);
   res.setHeader('Cache-Control', 'no-store');
-  const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket.remoteAddress || '';
+  // Rightmost X-Forwarded-For hop is the one Render's proxy added (left ones are client-supplied).
+  const ip = (req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress || '';
   const now = Date.now();
+  if (tfSalesFails.size > 1000) for (const [k, v] of tfSalesFails) if (now >= v.resetAt) tfSalesFails.delete(k);
+  if (now >= tfSalesGlobal.resetAt) tfSalesGlobal = { count: 0, resetAt: now + 15 * 60 * 1000 };
   const rec = tfSalesFails.get(ip);
-  if (rec && now < rec.resetAt && rec.count >= 10) return res.status(429).json({ error: 'Too many wrong passwords. Try again in 15 minutes.' });
+  if ((rec && now < rec.resetAt && rec.count >= 10) || tfSalesGlobal.count >= 30) {
+    return res.status(429).json({ error: 'Too many wrong passwords. Try again in 15 minutes.' });
+  }
 
   const want = process.env.TF_SALES_PASSWORD || '';
   const got = String(req.headers['x-sales-password'] || '');
   const hash = s => crypto.createHash('sha256').update(s).digest();
-  if (!want || !crypto.timingSafeEqual(hash(got), hash(want))) {
+  if (want.length < 16 || !crypto.timingSafeEqual(hash(got), hash(want))) {
     if (!rec || now >= rec.resetAt) tfSalesFails.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 });
     else rec.count++;
+    tfSalesGlobal.count++;
     return res.status(401).json({ error: 'Wrong password.' });
   }
   tfSalesFails.delete(ip);

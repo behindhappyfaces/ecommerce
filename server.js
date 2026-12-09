@@ -1855,7 +1855,7 @@ function tfCors(req, res) {
     res.setHeader('Vary', 'Origin');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sales-Password');
 }
 app.options('/api/texas-faves/*', (req, res) => { tfCors(req, res); res.sendStatus(204); });
 
@@ -1866,6 +1866,47 @@ app.get('/api/texas-faves/stock', async (req, res) => {
   const p = await db.getProduct(TF_PRODUCT_ID);
   if (!p) return res.status(404).json({ error: 'not found' });
   res.json({ remaining: Math.max(0, p.stock), priceCents: p.price_cents });
+});
+
+// Private "Bundles Sold" list for texasfaves.com/sales. One shared password
+// (env TF_SALES_PASSWORD) sent in the X-Sales-Password header.
+const tfSalesFails = new Map();   // ip → { count, resetAt }
+app.get('/api/texas-faves/sales', async (req, res) => {
+  tfCors(req, res);
+  res.setHeader('Cache-Control', 'no-store');
+  const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket.remoteAddress || '';
+  const now = Date.now();
+  const rec = tfSalesFails.get(ip);
+  if (rec && now < rec.resetAt && rec.count >= 10) return res.status(429).json({ error: 'Too many wrong passwords. Try again in 15 minutes.' });
+
+  const want = process.env.TF_SALES_PASSWORD || '';
+  const got = String(req.headers['x-sales-password'] || '');
+  const hash = s => crypto.createHash('sha256').update(s).digest();
+  if (!want || !crypto.timingSafeEqual(hash(got), hash(want))) {
+    if (!rec || now >= rec.resetAt) tfSalesFails.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 });
+    else rec.count++;
+    return res.status(401).json({ error: 'Wrong password.' });
+  }
+  tfSalesFails.delete(ip);
+
+  try {
+    const orders = await readOrdersDB();
+    const sales = Object.values(orders)
+      .filter(o => o.source === 'texasfaves' && o.status !== 'REFUNDED')
+      .sort((a, b) => new Date(b.created || 0) - new Date(a.created || 0))
+      .map(o => ({
+        date: o.created || null,
+        name: o.customerName || '',
+        qty: (o.items || []).reduce((n, i) => n + (i.qty || 0), 0) || 1,
+        amountCents: o.total || 0,
+        heard: ((o.customerNotes || '').split('Heard about us: ')[1] || '').trim(),
+      }));
+    const p = await db.getProduct(TF_PRODUCT_ID);
+    res.json({ sales, remaining: p ? Math.max(0, p.stock) : null, updatedAt: new Date().toISOString() });
+  } catch (e) {
+    console.error('[TexasFaves] sales list error:', e.message);
+    res.status(500).json({ error: 'Could not load sales. Try again.' });
+  }
 });
 
 app.post('/api/texas-faves/reserve', async (req, res) => {

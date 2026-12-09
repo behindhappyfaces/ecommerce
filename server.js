@@ -2008,7 +2008,9 @@ app.get('/api/texas-faves/sales', async (req, res) => {
         qty: (o.items || []).reduce((n, i) => n + (i.qty || 0), 0) || 1,
         amountCents: o.total || 0,
         heard: ((o.customerNotes || '').split('Heard about us: ')[1] || '').trim(),
-        pickup: o.pickupLocation && o.pickupLocation !== 'Texas Faves pickup' ? o.pickupLocation : '',
+        // Home addresses are only shown to the owner; the team just sees "Delivery on Dec 17"
+        pickup: !o.pickupLocation || o.pickupLocation === 'Texas Faves pickup' ? ''
+          : (!who.owner && /^Delivery/.test(o.pickupLocation)) ? o.pickupLocation.split(' — ')[0] : o.pickupLocation,
         deliveryCents: o.deliveryFeeCents || 0,
       }));
     const p = await db.getProduct(TF_PRODUCT_ID);

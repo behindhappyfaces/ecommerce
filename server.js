@@ -1881,8 +1881,16 @@ app.get('/api/texas-faves/sales', async (req, res) => {
   if (tfSalesFails.size > 1000) for (const [k, v] of tfSalesFails) if (now >= v.resetAt) tfSalesFails.delete(k);
   if (now >= tfSalesGlobal.resetAt) tfSalesGlobal = { count: 0, resetAt: now + 15 * 60 * 1000 };
   const rec = tfSalesFails.get(ip);
-  if ((rec && now < rec.resetAt && rec.count >= 10) || tfSalesGlobal.count >= 30) {
+  if (rec && now < rec.resetAt && rec.count >= 10) {
     return res.status(429).json({ error: 'Too many wrong passwords. Try again in 15 minutes.' });
+  }
+  // After 30 wrong tries from anywhere, don't hard-lock the team out: just allow
+  // one password check every 10 seconds overall (guessing stays hopelessly slow).
+  if (tfSalesGlobal.count >= 30) {
+    if (now - (tfSalesGlobal.lastCheck || 0) < 10000) {
+      return res.status(429).json({ error: 'Busy — please try again in a few seconds.' });
+    }
+    tfSalesGlobal.lastCheck = now;
   }
 
   const want = process.env.TF_SALES_PASSWORD || '';

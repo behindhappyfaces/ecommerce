@@ -1891,7 +1891,7 @@ function tfTokenKey() {
   return 'tf-sales-v2|' + secret + '|' + crypto.createHash('sha256')
     .update((process.env.TF_SALES_PASSWORD || '') + '|' + (process.env.TF_SALES_OWNER_CODE || '')).digest('hex');
 }
-const tfOwnerEnabled = () => (process.env.TF_SALES_OWNER_CODE || '').length >= 16;
+const tfOwnerEnabled = () => (process.env.TF_SALES_OWNER_CODE || '').length >= 6;
 function tfMakeToken(name, owner) {
   const key = tfTokenKey();
   if (!key) throw new Error('TF_SALES_TOKEN_SECRET not set (32+ chars)');

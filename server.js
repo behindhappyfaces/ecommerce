@@ -2008,9 +2008,9 @@ app.get('/api/texas-faves/sales', async (req, res) => {
         qty: (o.items || []).reduce((n, i) => n + (i.qty || 0), 0) || 1,
         amountCents: o.total || 0,
         heard: ((o.customerNotes || '').split('Heard about us: ')[1] || '').trim(),
-        // Home addresses are only shown to the owner; the team just sees "Delivery on Dec 17"
+        // Home addresses / write-in pickup details are only shown to the owner; the team just sees "Delivery on Dec 17" or "Other"
         pickup: !o.pickupLocation || o.pickupLocation === 'Texas Faves pickup' ? ''
-          : (!who.owner && /^Delivery/.test(o.pickupLocation)) ? o.pickupLocation.split(' — ')[0] : o.pickupLocation,
+          : (!who.owner && /^(Delivery|Other)/.test(o.pickupLocation)) ? o.pickupLocation.split(' — ')[0] : o.pickupLocation,
         deliveryCents: o.deliveryFeeCents || 0,
       }));
     const p = await db.getProduct(TF_PRODUCT_ID);
@@ -2060,7 +2060,13 @@ app.post('/api/texas-faves/reserve', async (req, res) => {
     d.address = `${d.street}${d.unit ? ', ' + d.unit : ''}, ${d.city}, TX ${d.zip}`;
     d.pickup = 'Delivery on Dec 17 — ' + d.address;
   } else {
-    d.pickup = TF_PICKUP[clean(b.pickup, 40)] || 'Local pickup (not chosen)';   // older cached pages don't send it
+    if (clean(b.pickup, 40) === 'Other') {
+      const other = clean(b.pickupOther, 100);
+      if (!other) return res.status(400).json({ error: 'Tell us where you’d like to pick up your bundle.' });
+      d.pickup = 'Other — ' + other;
+    } else {
+      d.pickup = TF_PICKUP[clean(b.pickup, 40)] || 'Local pickup (not chosen)';   // older cached pages don't send it
+    }
   }
 
   const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket.remoteAddress || '';
@@ -2216,6 +2222,7 @@ async function handleTexasFavesPaid(session) {
          <p><strong>${/^Delivery/.test(m.pickup || '') ? 'Delivery' : 'Pickup'}:</strong> ${/BNI/.test(m.pickup || '') ? "We'll bring your bundle to this year's BNI holiday party."
             : /^Delivery/.test(m.pickup || '') ? `We'll deliver your bundle on Wednesday, December 17 to ${escHtml((m.pickup || '').replace(/^Delivery on Dec 17 — /, ''))}.`
             : /Prevail/.test(m.pickup || '') ? "Pick up your bundle at Prevail, 11719 Bee Cave Rd, Suite 200, Bee Cave, TX 78738, any time after December 13."
+            : /^Other — /.test(m.pickup || '') ? `You asked for: ${escHtml((m.pickup || '').replace(/^Other — /, ''))}. We'll reach out to confirm the pickup details.`
             : "We'll contact you with the pickup date, time and spot."}</p>
          ${m.gift_note ? `<p><strong>Your gift note:</strong> ${escHtml(m.gift_note)}</p>` : ''}
          <p>Questions? Just reply to this email.</p>

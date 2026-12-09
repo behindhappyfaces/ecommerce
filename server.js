@@ -1901,7 +1901,7 @@ function tfMakeToken(name, owner) {
 function tfReadToken(token) {
   const [body, sig] = String(token || '').split('.');
   const key = tfTokenKey();
-  if (!body || !sig || !key || (process.env.TF_SALES_PASSWORD || '').length < 16) return null;
+  if (!body || !sig || !key || (process.env.TF_SALES_PASSWORD || '').length < 8) return null;
   const good = crypto.createHmac('sha256', key).update(body).digest('base64url');
   const a = Buffer.from(sig), b = Buffer.from(good);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
@@ -1968,7 +1968,7 @@ app.post('/api/texas-faves/sales/login', async (req, res) => {
   const team = process.env.TF_SALES_PASSWORD || '';
   const owner = process.env.TF_SALES_OWNER_CODE || '';
   const hash = s => crypto.createHash('sha256').update(s).digest();
-  const isTeam = team.length >= 16 && crypto.timingSafeEqual(hash(code), hash(team));
+  const isTeam = team.length >= 8 && crypto.timingSafeEqual(hash(code), hash(team));
   const isOwner = tfOwnerEnabled() && crypto.timingSafeEqual(hash(code), hash(owner));
   if (!isTeam && !isOwner) {
     if (!rec || now >= rec.resetAt) tfSalesFails.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 });

@@ -1886,15 +1886,15 @@ const TF_TOKEN_DAYS = 180;
 // Signed with a server-only secret the team never sees; the codes are mixed in
 // so changing either code signs everyone out.
 function tfTokenKey() {
-  const secret = process.env.SESSION_SECRET || process.env.ADMIN_PASSWORD || '';
-  if (secret.length < 12) return null;
+  const secret = process.env.TF_SALES_TOKEN_SECRET || '';   // long random value, set only on Render
+  if (secret.length < 32) return null;
   return 'tf-sales-v2|' + secret + '|' + crypto.createHash('sha256')
     .update((process.env.TF_SALES_PASSWORD || '') + '|' + (process.env.TF_SALES_OWNER_CODE || '')).digest('hex');
 }
 const tfOwnerEnabled = () => (process.env.TF_SALES_OWNER_CODE || '').length >= 16;
 function tfMakeToken(name, owner) {
   const key = tfTokenKey();
-  if (!key) throw new Error('No server secret set (SESSION_SECRET / ADMIN_PASSWORD)');
+  if (!key) throw new Error('TF_SALES_TOKEN_SECRET not set (32+ chars)');
   const body = Buffer.from(JSON.stringify({ n: name, o: owner ? 1 : 0, e: Date.now() + TF_TOKEN_DAYS * 864e5 })).toString('base64url');
   return body + '.' + crypto.createHmac('sha256', key).update(body).digest('base64url');
 }

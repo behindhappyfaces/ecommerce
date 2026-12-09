@@ -1846,6 +1846,7 @@ app.post('/admin/social-posts/:id/send-now', requireAdmin, async (req, res) => {
 // =========================================
 const TF_PRODUCT_ID = 'texas-faves-bundle';
 // Pickup choices on the texasfaves.com form (value → label shown everywhere)
+const TF_DELIVERY_CENTS = 1500;   // door delivery on Dec 17
 const TF_PICKUP = {
   'BNI holiday party': 'Bring to this year’s BNI holiday party',
   'Prevail': 'Pick up at Prevail — 11719 Bee Cave Rd, Suite 200, Bee Cave, TX 78738 (after Dec 13)',
@@ -2008,6 +2009,7 @@ app.get('/api/texas-faves/sales', async (req, res) => {
         amountCents: o.total || 0,
         heard: ((o.customerNotes || '').split('Heard about us: ')[1] || '').trim(),
         pickup: o.pickupLocation && o.pickupLocation !== 'Texas Faves pickup' ? o.pickupLocation : '',
+        deliveryCents: o.deliveryFeeCents || 0,
       }));
     const p = await db.getProduct(TF_PRODUCT_ID);
     res.json({ viewer: who, sales, payouts: tfPayouts(), remaining: p ? Math.max(0, p.stock) : null, updatedAt: new Date().toISOString() });
@@ -2048,7 +2050,16 @@ app.post('/api/texas-faves/reserve', async (req, res) => {
   if (!/^[^\s@"'<>()]+@[^\s@"'<>()]+\.[^\s@"'<>()]+$/.test(d.email)) return res.status(400).json({ error: 'Enter a valid email address.' });
   if (!/^[0-9()+\-. ]+$/.test(d.phone)) return res.status(400).json({ error: 'Enter a phone number we can reach you at.' });
   if (!d.source) return res.status(400).json({ error: 'Let us know how you heard about us.' });
-  d.pickup = TF_PICKUP[clean(b.pickup, 40)] || 'Local pickup (not chosen)';   // older cached pages don't send it
+  d.delivery = b.delivery === 'delivery';
+  if (d.delivery) {
+    d.street = clean(b.street, 120); d.unit = clean(b.unit, 60); d.city = clean(b.city, 60); d.zip = clean(b.zip, 10);
+    if (!d.street || !d.city) return res.status(400).json({ error: 'Enter the street address and city for delivery.' });
+    if (!/^\d{5}(-\d{4})?$/.test(d.zip)) return res.status(400).json({ error: 'Enter a 5-digit ZIP code.' });
+    d.address = `${d.street}${d.unit ? ', ' + d.unit : ''}, ${d.city}, TX ${d.zip}`;
+    d.pickup = 'Delivery on Dec 17 — ' + d.address;
+  } else {
+    d.pickup = TF_PICKUP[clean(b.pickup, 40)] || 'Local pickup (not chosen)';   // older cached pages don't send it
+  }
 
   const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket.remoteAddress || '';
   if (!contactAllowed(ip)) return res.status(429).json({ error: 'Too many tries. Please wait a bit and try again.' });
@@ -2069,13 +2080,13 @@ app.post('/api/texas-faves/reserve', async (req, res) => {
   const row = (k, v) => `<tr><td style="padding:8px 10px;border-bottom:1px solid #ede8df;color:#8B4A2F;width:150px;"><strong>${k}</strong></td><td style="padding:8px 10px;border-bottom:1px solid #ede8df;">${v}</td></tr>`;
   sendEmail(`🎁 Texas Faves reservation — ${d.fullName} (sent to payment)`,
     `<h2 style="font-family:Georgia,serif;color:#2C3E2D;">New Texas Faves Bundle Reservation</h2>
-     <p style="font-family:Arial,sans-serif;font-size:14px;">They were just sent to the Stripe pay screen (${formatMoney(priceCents)}). You'll get a second email when payment goes through.</p>
+     <p style="font-family:Arial,sans-serif;font-size:14px;">They were just sent to the Stripe pay screen (${formatMoney(priceCents + (d.delivery ? TF_DELIVERY_CENTS : 0))}${d.delivery ? ' incl. $15 delivery' : ''}). You'll get a second email when payment goes through.</p>
      <table style="border-collapse:collapse;width:100%;font-family:Arial,sans-serif;font-size:14px;">
        ${row('Name', escHtml(d.fullName))}
        ${row('Email', `<a href="mailto:${escHtml(d.email)}">${escHtml(d.email)}</a>`)}
        ${row('Phone', `<a href="tel:${escHtml(d.phone)}">${escHtml(d.phone)}</a>`)}
        ${row('Heard about us', escHtml(d.source) + (d.sourceDetail ? ' — ' + escHtml(d.sourceDetail) : ''))}
-       ${row('Pickup', escHtml(d.pickup))}
+       ${row(d.delivery ? 'Delivery' : 'Pickup', escHtml(d.pickup))}
        ${d.giftNote ? row('Gift note', `To: ${escHtml(d.giftTo) || '—'}<br>${escHtml(d.giftNote)}<br>From: ${escHtml(d.giftFrom) || '—'}`) : ''}
      </table>
      <p style="margin-top:16px;font-size:12px;color:#8B4A2F;">Saved to Customer Leads → Texas Faves</p>`
@@ -2085,11 +2096,15 @@ app.post('/api/texas-faves/reserve', async (req, res) => {
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
       payment_method_types: ['card'],
-      line_items: [{ price_data: { currency: 'usd', product_data: { name: 'Texas Faves Holiday Bundle', description: d.pickup }, unit_amount: priceCents }, quantity: 1 }],
+      line_items: [
+        { price_data: { currency: 'usd', product_data: { name: 'Texas Faves Holiday Bundle', description: d.delivery ? 'Delivered Dec 17' : d.pickup }, unit_amount: priceCents }, quantity: 1 },
+        ...(d.delivery ? [{ price_data: { currency: 'usd', product_data: { name: 'Delivery on December 17', description: d.address }, unit_amount: TF_DELIVERY_CENTS }, quantity: 1 }] : []),
+      ],
       allow_promotion_codes: false,
       metadata: {
         site: 'texasfaves', lead_id: String(lead.id), inventory_id: TF_PRODUCT_ID,
         full_name: d.fullName, phone: d.phone, source: d.source, source_detail: d.sourceDetail, pickup: d.pickup,
+        delivery_fee_cents: d.delivery ? String(TF_DELIVERY_CENTS) : '0',
         gift_to: d.giftTo, gift_note: d.giftNote, gift_from: d.giftFrom,
       },
       payment_intent_data: { description: `Texas Faves Holiday Bundle — ${d.fullName}` },
@@ -2157,7 +2172,8 @@ async function handleTexasFavesPaid(session) {
     paymentMethod: 'card', created: new Date().toISOString(),
     customerName: name, customerEmail: email, customerPhone: m.phone || '',
     pickupPhone: m.phone || '', pickupEmail: email,
-    deliveryMethod: 'pickup', pickupLocation: m.pickup || 'Texas Faves pickup',
+    deliveryMethod: /^Delivery/.test(m.pickup || '') ? 'delivery' : 'pickup', pickupLocation: m.pickup || 'Texas Faves pickup',
+    deliveryFeeCents: parseInt(m.delivery_fee_cents, 10) || 0,
     isGift: !!m.gift_note, giftMsg: m.gift_note ? `To: ${m.gift_to || '—'} | ${m.gift_note} | From: ${m.gift_from || '—'}` : '',
     customerNotes: `texasfaves.com · Heard about us: ${heard}`,
   });
@@ -2183,7 +2199,7 @@ async function handleTexasFavesPaid(session) {
      <p><strong>Phone:</strong> ${escHtml(m.phone) || '—'}</p>
      <p><strong>Paid:</strong> ${total}</p>
      <p><strong>Heard about us:</strong> ${escHtml(heard)}</p>
-     <p><strong>Pickup:</strong> ${escHtml(m.pickup) || 'Local pickup'}</p>
+     <p><strong>${/^Delivery/.test(m.pickup || '') ? 'Delivery' : 'Pickup'}:</strong> ${escHtml(m.pickup) || 'Local pickup'}</p>
      ${m.gift_note ? `<p><strong>Gift note:</strong> To: ${escHtml(m.gift_to) || '—'} — ${escHtml(m.gift_note)} — From: ${escHtml(m.gift_from) || '—'}</p>` : ''}
      <p><strong>Bundles left:</strong> ${r?.after ?? '?'}</p>
      ${oversold ? '<p style="color:#b00020;"><strong>Stock was already 0 when this payment came in.</strong> Put together one more bundle or refund this order in Stripe.</p>' : ''}
@@ -2195,7 +2211,8 @@ async function handleTexasFavesPaid(session) {
          <h2 style="color:#7a1f2b;margin:0 0 16px;">You're all set! 🎁</h2>
          <p>Hi ${escHtml(name)},</p>
          <p>Thank you! Your payment of <strong>${total}</strong> for the Texas Faves Holiday Bundle went through.</p>
-         <p><strong>Pickup:</strong> ${/BNI/.test(m.pickup || '') ? "We'll bring your bundle to this year's BNI holiday party."
+         <p><strong>${/^Delivery/.test(m.pickup || '') ? 'Delivery' : 'Pickup'}:</strong> ${/BNI/.test(m.pickup || '') ? "We'll bring your bundle to this year's BNI holiday party."
+            : /^Delivery/.test(m.pickup || '') ? `We'll deliver your bundle on Wednesday, December 17 to ${escHtml((m.pickup || '').replace(/^Delivery on Dec 17 — /, ''))}.`
             : /Prevail/.test(m.pickup || '') ? "Pick up your bundle at Prevail, 11719 Bee Cave Rd, Suite 200, Bee Cave, TX 78738, any time after December 13."
             : "We'll contact you with the pickup date, time and spot."}</p>
          ${m.gift_note ? `<p><strong>Your gift note:</strong> ${escHtml(m.gift_note)}</p>` : ''}

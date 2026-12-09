@@ -1855,7 +1855,7 @@ function tfCors(req, res) {
     res.setHeader('Vary', 'Origin');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sales-Password');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sales-Token');
 }
 app.options('/api/texas-faves/*', (req, res) => { tfCors(req, res); res.sendStatus(204); });
 
@@ -1870,44 +1870,118 @@ app.get('/api/texas-faves/stock', async (req, res) => {
 
 // Private "Bundles Sold" list for texasfaves.com/sales. One shared password
 // (env TF_SALES_PASSWORD) sent in the X-Sales-Password header.
+// ── Private "Bundles Sold" page (texasfaves.com/sales) ─────────────────────
+// Everyone uses one team code (env TF_SALES_PASSWORD) plus their name. The
+// owner uses TF_SALES_OWNER_CODE instead and also sees the Activity log.
+// A signed token is saved in the browser so people only log in once per device.
+// Changing either code signs everyone out. Payout split comes from env
+// TF_PAYOUTS (JSON: [{"name":"…","perBundleCents":1234,"fee":true?}, …]).
+function tfPayouts() {
+  try {
+    const list = JSON.parse(process.env.TF_PAYOUTS || '[]');
+    return Array.isArray(list) ? list.map(p => ({ name: String(p.name || ''), perBundleCents: parseInt(p.perBundleCents, 10) || 0, fee: !!p.fee })) : [];
+  } catch { return []; }
+}
+const TF_TOKEN_DAYS = 180;
+function tfTokenKey() {
+  return 'tf-sales-v1|' + (process.env.TF_SALES_PASSWORD || '') + '|' + (process.env.TF_SALES_OWNER_CODE || '');
+}
+function tfMakeToken(name, owner) {
+  const body = Buffer.from(JSON.stringify({ n: name, o: owner ? 1 : 0, e: Date.now() + TF_TOKEN_DAYS * 864e5 })).toString('base64url');
+  return body + '.' + crypto.createHmac('sha256', tfTokenKey()).update(body).digest('base64url');
+}
+function tfReadToken(token) {
+  const [body, sig] = String(token || '').split('.');
+  if (!body || !sig || (process.env.TF_SALES_PASSWORD || '').length < 16) return null;
+  const good = crypto.createHmac('sha256', tfTokenKey()).update(body).digest('base64url');
+  const a = Buffer.from(sig), b = Buffer.from(good);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const d = JSON.parse(Buffer.from(body, 'base64url').toString());
+    return Date.now() < d.e ? { name: d.n, owner: !!d.o } : null;
+  } catch { return null; }
+}
+function tfClientIp(req) {   // rightmost X-Forwarded-For hop is the one Render's proxy added
+  return (req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress || '';
+}
+function tfDevice(ua) {
+  ua = String(ua || '');
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' :
+             /Mac OS X/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /CrOS/.test(ua) ? 'Chromebook' : /Linux/.test(ua) ? 'Linux' : 'Unknown device';
+  const br = /Edg\//.test(ua) ? 'Edge' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'browser';
+  return os + ' · ' + br;
+}
+
+// Access log (Postgres when available, memory otherwise)
+const tfAccessMem = [];
+let tfAccessReady = null;
+function tfAccessTable() {
+  const pg = getPcPool();
+  if (!pg) return Promise.resolve(null);
+  if (!tfAccessReady) tfAccessReady = pg.query(`CREATE TABLE IF NOT EXISTS tf_sales_access (
+      id SERIAL PRIMARY KEY, at TIMESTAMPTZ DEFAULT NOW(), name TEXT, event TEXT, ip TEXT, device TEXT)`)
+    .then(() => pg).catch(e => { tfAccessReady = null; throw e; });
+  return tfAccessReady;
+}
+async function tfLogAccess(req, name, event) {
+  const row = { at: new Date().toISOString(), name: String(name || '').slice(0, 60), event, ip: tfClientIp(req).slice(0, 60), device: tfDevice(req.headers['user-agent']) };
+  try {
+    const pg = await tfAccessTable();
+    if (pg) await pg.query('INSERT INTO tf_sales_access (name, event, ip, device) VALUES ($1,$2,$3,$4)', [row.name, row.event, row.ip, row.device]);
+    else { tfAccessMem.unshift(row); tfAccessMem.length = Math.min(tfAccessMem.length, 500); }
+  } catch (e) { console.error('[TexasFaves] access log error:', e.message); }
+}
+
+// Wrong-code limits: 10 per IP per 15 min; after 30 from anywhere, only one
+// check every 10 s overall (slows guessing without hard-locking the team out).
 const tfSalesFails = new Map();   // ip → { count, resetAt }
-let tfSalesGlobal = { count: 0, resetAt: 0 };   // all wrong tries, any IP (IPs can be faked)
-app.get('/api/texas-faves/sales', async (req, res) => {
+let tfSalesGlobal = { count: 0, resetAt: 0 };
+
+app.post('/api/texas-faves/sales/login', async (req, res) => {
   tfCors(req, res);
   res.setHeader('Cache-Control', 'no-store');
-  // Rightmost X-Forwarded-For hop is the one Render's proxy added (left ones are client-supplied).
-  const ip = (req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress || '';
+  const ip = tfClientIp(req);
   const now = Date.now();
   if (tfSalesFails.size > 1000) for (const [k, v] of tfSalesFails) if (now >= v.resetAt) tfSalesFails.delete(k);
   if (now >= tfSalesGlobal.resetAt) tfSalesGlobal = { count: 0, resetAt: now + 15 * 60 * 1000 };
   const rec = tfSalesFails.get(ip);
-  if (rec && now < rec.resetAt && rec.count >= 10) {
-    return res.status(429).json({ error: 'Too many wrong passwords. Try again in 15 minutes.' });
-  }
-  // After 30 wrong tries from anywhere, don't hard-lock the team out: just allow
-  // one password check every 10 seconds overall (guessing stays hopelessly slow).
+  if (rec && now < rec.resetAt && rec.count >= 10) return res.status(429).json({ error: 'Too many wrong codes. Try again in 15 minutes.' });
   if (tfSalesGlobal.count >= 30) {
-    if (now - (tfSalesGlobal.lastCheck || 0) < 10000) {
-      return res.status(429).json({ error: 'Busy — please try again in a few seconds.' });
-    }
+    if (now - (tfSalesGlobal.lastCheck || 0) < 10000) return res.status(429).json({ error: 'Busy — please try again in a few seconds.' });
     tfSalesGlobal.lastCheck = now;
   }
 
-  const want = process.env.TF_SALES_PASSWORD || '';
-  const got = String(req.headers['x-sales-password'] || '');
+  const name = String(req.body?.name || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const code = String(req.body?.code || '');
+  if (name.length < 2) return res.status(400).json({ error: 'Enter your full name.' });
+
+  const team = process.env.TF_SALES_PASSWORD || '';
+  const owner = process.env.TF_SALES_OWNER_CODE || '';
   const hash = s => crypto.createHash('sha256').update(s).digest();
-  if (want.length < 16 || !crypto.timingSafeEqual(hash(got), hash(want))) {
+  const isTeam = team.length >= 16 && crypto.timingSafeEqual(hash(code), hash(team));
+  const isOwner = owner.length >= 16 && crypto.timingSafeEqual(hash(code), hash(owner));
+  if (!isTeam && !isOwner) {
     if (!rec || now >= rec.resetAt) tfSalesFails.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 });
     else rec.count++;
     tfSalesGlobal.count++;
-    return res.status(401).json({ error: 'Wrong password.' });
+    await tfLogAccess(req, name, 'Wrong code');
+    return res.status(401).json({ error: 'Wrong code.' });
   }
   tfSalesFails.delete(ip);
+  await tfLogAccess(req, name, isOwner ? 'Signed in (owner)' : 'Signed in');
+  res.json({ token: tfMakeToken(name, isOwner), name, owner: isOwner });
+});
 
+app.get('/api/texas-faves/sales', async (req, res) => {
+  tfCors(req, res);
+  res.setHeader('Cache-Control', 'no-store');
+  const who = tfReadToken(req.headers['x-sales-token']);
+  if (!who) return res.status(401).json({ error: 'Please sign in again.' });
+  if (req.query.visit === '1') await tfLogAccess(req, who.name, 'Opened page');
   try {
     const orders = await readOrdersDB();
     const sales = Object.values(orders)
-      .filter(o => o.source === 'texasfaves' && o.status !== 'REFUNDED')
+      .filter(o => o.source === 'texasfaves')
       .sort((a, b) => new Date(b.created || 0) - new Date(a.created || 0))
       .map(o => ({
         date: o.created || null,
@@ -1917,10 +1991,26 @@ app.get('/api/texas-faves/sales', async (req, res) => {
         heard: ((o.customerNotes || '').split('Heard about us: ')[1] || '').trim(),
       }));
     const p = await db.getProduct(TF_PRODUCT_ID);
-    res.json({ sales, remaining: p ? Math.max(0, p.stock) : null, updatedAt: new Date().toISOString() });
+    res.json({ viewer: who, sales, payouts: tfPayouts(), remaining: p ? Math.max(0, p.stock) : null, updatedAt: new Date().toISOString() });
   } catch (e) {
     console.error('[TexasFaves] sales list error:', e.message);
     res.status(500).json({ error: 'Could not load sales. Try again.' });
+  }
+});
+
+app.get('/api/texas-faves/sales/activity', async (req, res) => {
+  tfCors(req, res);
+  res.setHeader('Cache-Control', 'no-store');
+  const who = tfReadToken(req.headers['x-sales-token']);
+  if (!who) return res.status(401).json({ error: 'Please sign in again.' });
+  if (!who.owner) return res.status(403).json({ error: 'Only the owner can see activity.' });
+  try {
+    const pg = await tfAccessTable();
+    const rows = pg ? (await pg.query('SELECT at, name, event, ip, device FROM tf_sales_access ORDER BY id DESC LIMIT 300')).rows : tfAccessMem;
+    res.json({ activity: rows });
+  } catch (e) {
+    console.error('[TexasFaves] activity error:', e.message);
+    res.status(500).json({ error: 'Could not load activity.' });
   }
 });
 

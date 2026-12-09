@@ -1940,9 +1940,11 @@ app.post('/api/texas-faves/reserve', async (req, res) => {
 // Shared Google Sheet of bundles sold. A Google Apps Script web app on the sheet
 // (TF_SHEET_WEBHOOK_URL) appends rows; TF_SHEET_SECRET must match the script.
 // The script skips refs it already has, so re-sending is safe.
+const tfCell = v => { v = String(v || '').slice(0, 200); return /^[=+\-@\t\r]/.test(v) ? "'" + v : v; }; // no formula injection
 function tfSendToSheet(sales) {
   const url = process.env.TF_SHEET_WEBHOOK_URL;
   if (!url || !sales.length) return Promise.resolve();
+  sales = sales.map(s => ({ ...s, name: tfCell(s.name), heard: tfCell(s.heard) }));
   return fetch(url, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ secret: process.env.TF_SHEET_SECRET || '', sales }),

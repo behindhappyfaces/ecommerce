@@ -2045,6 +2045,25 @@ app.post('/api/texas-faves/sales/bni-mark', express.json(), async (req, res) => 
   }
 });
 
+app.get('/api/texas-faves/sales/email-status', async (req, res) => {   // owner-only: Resend delivery results for recent emails
+  tfCors(req, res);
+  res.setHeader('Cache-Control', 'no-store');
+  const who = tfReadToken(req.headers['x-sales-token']);
+  if (!who) return res.status(401).json({ error: 'Please sign in again.' });
+  if (!who.owner) return res.status(403).json({ error: 'Owner only.' });
+  if (!process.env.RESEND_API_KEY) return res.status(500).json({ error: 'Resend is not configured.' });
+  try {
+    const r = await fetch('https://api.resend.com/emails?limit=60', { headers: { Authorization: 'Bearer ' + process.env.RESEND_API_KEY } });
+    const j = await r.json();
+    if (!r.ok) return res.status(502).json({ error: (j && (j.message || j.name)) || 'Resend error', status: r.status });
+    const list = (j.data || []).map(e => ({ at: e.created_at, to: e.to, subject: e.subject, from: e.from, last_event: e.last_event }));
+    res.json({ emails: list });
+  } catch (e) {
+    console.error('[TexasFaves] email-status error:', e.message);
+    res.status(500).json({ error: 'Could not reach Resend.' });
+  }
+});
+
 app.post('/api/texas-faves/sales/bni-sample', async (req, res) => {
   tfCors(req, res);
   const who = tfReadToken(req.headers['x-sales-token']);

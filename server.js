@@ -2006,7 +2006,7 @@ app.get('/api/texas-faves/sales', async (req, res) => {
         ref,
         resentAt: o.emailsResentAt || null,
         bni: /Heard about us: BNI/.test(o.customerNotes || '')
-          ? { sent: !!(o.bniEmail && o.bniEmail.sentAt), at: (o.bniEmail && o.bniEmail.sentAt) || null, by: (o.bniEmail && o.bniEmail.by) || '' }
+          ? { sent: !!(o.bniEmail && o.bniEmail.sentAt), at: (o.bniEmail && o.bniEmail.sentAt) || null, by: ((o.bniEmail && o.bniEmail.by) || '').replace(/\s*\([^)]*by Claude\)/i, '') }
           : null,
         date: o.created || null,
         name: o.customerName || '',

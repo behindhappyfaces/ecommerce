@@ -1999,10 +1999,14 @@ app.get('/api/texas-faves/sales', async (req, res) => {
   if (req.query.visit === '1') await tfLogAccess(req, who.name, 'Opened page');
   try {
     const orders = await readOrdersDB();
-    const sales = Object.values(orders)
-      .filter(o => o.source === 'texasfaves')
-      .sort((a, b) => new Date(b.created || 0) - new Date(a.created || 0))
-      .map(o => ({
+    const sales = Object.entries(orders)
+      .filter(([, o]) => o.source === 'texasfaves')
+      .sort(([, a], [, b]) => new Date(b.created || 0) - new Date(a.created || 0))
+      .map(([ref, o]) => ({
+        ref,
+        bni: /Heard about us: BNI/.test(o.customerNotes || '')
+          ? { sent: !!(o.bniEmail && o.bniEmail.sentAt), at: (o.bniEmail && o.bniEmail.sentAt) || null, by: (o.bniEmail && o.bniEmail.by) || '' }
+          : null,
         date: o.created || null,
         name: o.customerName || '',
         qty: (o.items || []).reduce((n, i) => n + (i.qty || 0), 0) || 1,
@@ -2018,6 +2022,41 @@ app.get('/api/texas-faves/sales', async (req, res) => {
   } catch (e) {
     console.error('[TexasFaves] sales list error:', e.message);
     res.status(500).json({ error: 'Could not load sales. Try again.' });
+  }
+});
+
+app.post('/api/texas-faves/sales/bni-mark', express.json(), async (req, res) => {
+  tfCors(req, res);
+  const who = tfReadToken(req.headers['x-sales-token']);
+  if (!who) return res.status(401).json({ error: 'Please sign in again.' });
+  if (!who.owner) return res.status(403).json({ error: 'Only the owner can mark BNI emails.' });
+  const ref = String((req.body || {}).ref || '').slice(0, 200);
+  const sent = !!(req.body || {}).sent;
+  try {
+    const orders = await readOrdersDB();
+    const o = orders[ref];
+    if (!o || o.source !== 'texasfaves') return res.status(404).json({ error: 'Order not found.' });
+    await saveOrderDB(ref, { bniEmail: sent ? { sentAt: new Date().toISOString(), by: 'Marked by ' + who.name } : { sentAt: null, by: '' } });
+    await tfLogAccess(req, who.name, `${sent ? 'Marked' : 'Unmarked'} BNI email for ${o.customerName || 'a buyer'}`);
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('[TexasFaves] bni-mark error:', e.message);
+    res.status(500).json({ error: 'Could not save. Try again.' });
+  }
+});
+
+app.post('/api/texas-faves/sales/bni-sample', async (req, res) => {
+  tfCors(req, res);
+  const who = tfReadToken(req.headers['x-sales-token']);
+  if (!who) return res.status(401).json({ error: 'Please sign in again.' });
+  if (!who.owner) return res.status(403).json({ error: 'Only the owner can send a sample.' });
+  try {
+    await sendEmailTo(FROM_EMAIL, '[Sample] ' + TF_BNI_SUBJECT, tfBniEmailHtml(who.name));
+    await tfLogAccess(req, who.name, 'Sent sample BNI email to ' + FROM_EMAIL);
+    res.json({ ok: true, to: FROM_EMAIL });
+  } catch (e) {
+    console.error('[TexasFaves] bni-sample error:', e.message);
+    res.status(500).json({ error: 'Could not send the sample.' });
   }
 });
 
@@ -2162,6 +2201,27 @@ async function tfBackfillSheet() {
 }
 setTimeout(tfBackfillSheet, 15000);
 
+const TF_BNI_SUBJECT = 'Thank you! Your BNI referrals for the Texas Faves bundle';
+function tfBniEmailHtml(name) {
+  const first = escHtml(String(name).trim().split(/\s+/)[0] || 'there');
+  const hr = parseInt(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hour12: false }), 10) % 24;
+  const greet = hr >= 5 && hr < 12 ? 'Good Morning' : hr >= 12 && hr < 17 ? 'Good Afternoon' : hr >= 17 && hr < 22 ? 'Good Evening' : 'Hi';
+  return `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#2b2b2b;line-height:1.6;font-size:15px;">
+         <p>${greet} ${first},</p>
+         <p>First, thank you so much for your order and for supporting our Health &amp; Wellness Power Team! ❤️</p>
+         <p>Just a quick reminder to submit your referrals <strong>before our next BNI meeting this month!</strong></p>
+         <p>Each bundle purchase represents referrals for our participating members:</p>
+         <ul style="margin:0 0 16px;padding-left:22px;">
+           <li>Karen</li><li>Leah</li><li>Toni</li><li>Sheryl</li><li>Carly</li><li>Dawn</li><li>Deborah</li>
+         </ul>
+         <p><strong>Please keep in mind that BNI does not allow you to submit a referral to yourself.</strong></p>
+         <p>Each contributing member will TYFCB the value of their individual contribution toward the $116 bundle price.</p>
+         <p>Thank you again for supporting our team and helping make this a success!</p>
+         <p style="margin-top:24px;">Deborah<br>Head Hen in Charge<br>❤️ of Texas Organics!<br>512-803-0333<br>
+           <a href="https://www.heartoftexasorganics.com" style="color:#7a1f2b;">www.heartoftexasorganics.com</a></p>
+       </div>`;
+}
+
 async function handleTexasFavesPaid(session) {
   if (session.payment_status !== 'paid') return;
   if (await db.hasTransaction(session.id, TF_PRODUCT_ID)) return; // webhook retry — already recorded
@@ -2232,27 +2292,12 @@ async function handleTexasFavesPaid(session) {
     ).catch(err => console.error('[TexasFaves] customer email error:', err.message));
   }
 
-  // BNI members: separate reminder about submitting referrals, sent once the bundle is paid
+  // BNI members: separate reminder about submitting referrals, sent once the bundle is paid (new buyers only)
   if (email && m.source === 'BNI Member') {
-    const first = escHtml(String(name).trim().split(/\s+/)[0] || 'there');
-    const hr = parseInt(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hour12: false }), 10) % 24;
-    const greet = hr >= 5 && hr < 12 ? 'Good Morning' : hr >= 12 && hr < 17 ? 'Good Afternoon' : hr >= 17 && hr < 22 ? 'Good Evening' : 'Hi';
-    sendEmailTo(email, 'Thank you! Your BNI referrals for the Texas Faves bundle',
-      `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#2b2b2b;line-height:1.6;font-size:15px;">
-         <p>${greet} ${first},</p>
-         <p>First, thank you so much for your order and for supporting our Health &amp; Wellness Power Team! ❤️</p>
-         <p>Just a quick reminder to submit your referrals <strong>before our next BNI meeting this month!</strong></p>
-         <p>Each bundle purchase represents referrals for our participating members:</p>
-         <ul style="margin:0 0 16px;padding-left:22px;">
-           <li>Karen</li><li>Leah</li><li>Toni</li><li>Sheryl</li><li>Carly</li><li>Dawn</li><li>Deborah</li>
-         </ul>
-         <p><strong>Please keep in mind that BNI does not allow you to submit a referral to yourself.</strong></p>
-         <p>Each contributing member will TYFCB the value of their individual contribution toward the $116 bundle price.</p>
-         <p>Thank you again for supporting our team and helping make this a success!</p>
-         <p style="margin-top:24px;">Deborah<br>Head Hen in Charge<br>❤️ of Texas Organics!<br>512-803-0333<br>
-           <a href="https://www.heartoftexasorganics.com" style="color:#7a1f2b;">www.heartoftexasorganics.com</a></p>
-       </div>`
-    ).catch(err => console.error('[TexasFaves] BNI email error:', err.message));
+    const key = session.payment_intent || ('sess_' + session.id);
+    sendEmailTo(email, TF_BNI_SUBJECT, tfBniEmailHtml(name))
+      .then(() => saveOrderDB(key, { bniEmail: { sentAt: new Date().toISOString(), by: 'Sent automatically' } }))
+      .catch(err => console.error('[TexasFaves] BNI email error:', err.message));
   }
 }
 

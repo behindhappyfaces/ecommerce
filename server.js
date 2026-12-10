@@ -2004,6 +2004,7 @@ app.get('/api/texas-faves/sales', async (req, res) => {
       .sort(([, a], [, b]) => new Date(b.created || 0) - new Date(a.created || 0))
       .map(([ref, o]) => ({
         ref,
+        resentAt: o.emailsResentAt || null,
         bni: /Heard about us: BNI/.test(o.customerNotes || '')
           ? { sent: !!(o.bniEmail && o.bniEmail.sentAt), at: (o.bniEmail && o.bniEmail.sentAt) || null, by: (o.bniEmail && o.bniEmail.by) || '' }
           : null,
@@ -2042,6 +2043,39 @@ app.post('/api/texas-faves/sales/bni-mark', express.json(), async (req, res) => 
   } catch (e) {
     console.error('[TexasFaves] bni-mark error:', e.message);
     res.status(500).json({ error: 'Could not save. Try again.' });
+  }
+});
+
+app.post('/api/texas-faves/sales/resend', async (req, res) => {   // owner-only: resend a buyer's confirmation (+ BNI email for BNI Members)
+  tfCors(req, res);
+  const who = tfReadToken(req.headers['x-sales-token']);
+  if (!who) return res.status(401).json({ error: 'Please sign in again.' });
+  if (!who.owner) return res.status(403).json({ error: 'Only the owner can resend emails.' });
+  const ref = String((req.body || {}).ref || '').slice(0, 200);
+  try {
+    const orders = await readOrdersDB();
+    const o = orders[ref];
+    if (!o || o.source !== 'texasfaves') return res.status(404).json({ error: 'Order not found.' });
+    const email = o.customerEmail || o.pickupEmail;
+    if (!email) return res.status(400).json({ error: 'No email on this order.' });
+    const name = o.customerName || 'there';
+    const gm = /\| (.*) \| From:/.exec(o.giftMsg || '');
+    const pickup = o.pickupLocation === 'Texas Faves pickup' ? '' : o.pickupLocation;
+    await sendEmailTo(email, TF_CONFIRM_SUBJECT,
+      tfConfirmHtml({ name, total: formatMoney(o.total || 0), pickup, giftNote: gm ? gm[1] : '', ref: o.sessionId || ref }), [], '', 'Texas Faves');
+    const sent = ['confirmation'];
+    if (/Heard about us: BNI Member/.test(o.customerNotes || '')) {
+      const bniHtml = tfBniEmailHtml(name);
+      await sendEmailTo(email, TF_BNI_SUBJECT, bniHtml, [], tfBniEmailText(bniHtml), 'Texas Faves');
+      await saveOrderDB(ref, { bniEmail: { sentAt: new Date().toISOString(), by: 'Resent by ' + who.name } });
+      sent.push('BNI email');
+    }
+    await saveOrderDB(ref, { emailsResentAt: new Date().toISOString() });
+    await tfLogAccess(req, who.name, `Resent ${sent.join(' + ')} to ${name}`);
+    res.json({ ok: true, sent, name });
+  } catch (e) {
+    console.error('[TexasFaves] resend error:', e.message);
+    res.status(500).json({ error: 'Could not resend. Try again.' });
   }
 });
 
@@ -2221,6 +2255,24 @@ async function tfBackfillSheet() {
 }
 setTimeout(tfBackfillSheet, 15000);
 
+const TF_CONFIRM_SUBJECT = 'Your Texas Faves holiday bundle is confirmed 🎁';
+function tfConfirmHtml({ name, total, pickup, giftNote, ref }) {
+  return `<div style="font-family:Georgia,serif;max-width:560px;margin:0 auto;padding:32px;background:#F5F0E8;color:#3d3d3d;line-height:1.8;">
+         <h2 style="color:#7a1f2b;margin:0 0 16px;">You're all set! 🎁</h2>
+         <p>Hi ${escHtml(name)},</p>
+         <p>Thank you! Your payment of <strong>${total}</strong> for the Texas Faves Holiday Bundle went through.</p>
+         <p><strong>${/^Delivery/.test(pickup || '') ? 'Delivery' : 'Pickup'}:</strong> ${/BNI/.test(pickup || '') ? "We'll bring your bundle to this year's BNI holiday party."
+            : /^Delivery/.test(pickup || '') ? `We'll deliver your bundle on Wednesday, December 17 to ${escHtml((pickup || '').replace(/^Delivery on Dec 17 — /, ''))}.`
+            : /Prevail/.test(pickup || '') ? "Pick up your bundle at Prevail, 11719 Bee Cave Rd, Suite 200, Bee Cave, TX 78738, any time after December 13."
+            : /^Other — /.test(pickup || '') ? `You asked for: ${escHtml((pickup || '').replace(/^Other — /, ''))}. We'll reach out to confirm the pickup details.`
+            : "We'll contact you with the pickup date, time and spot."}</p>
+         ${giftNote ? `<p><strong>Your gift note:</strong> ${escHtml(giftNote)}</p>` : ''}
+         <p>Questions? Just reply to this email.</p>
+         <p style="margin-top:24px;">Happy holidays,<br>Texas Faves</p>
+         <p style="color:#aaa;font-size:11px;margin-top:24px;">Order ref: ${ref} · texasfaves.com</p>
+       </div>`;
+}
+
 const TF_BNI_SUBJECT = 'Thank you! Your BNI referrals for the Texas Faves bundle';
 function tfBniEmailText(html) {   // plain-text twin of the BNI email (helps spam filters)
   return html.replace(/<li>/g, '- ').replace(/<\/(p|li|ul)>|<br\s*\/?>/g, '\n').replace(/<a [^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/g, '$2 ($1)')
@@ -2296,21 +2348,8 @@ async function handleTexasFavesPaid(session) {
      <p style="color:#888;font-size:12px;">Now in Orders (Online) and Customer Leads → Texas Faves. Stripe session: ${session.id}</p>`);
 
   if (email) {
-    sendEmailTo(email, 'Your Texas Faves holiday bundle is confirmed 🎁',
-      `<div style="font-family:Georgia,serif;max-width:560px;margin:0 auto;padding:32px;background:#F5F0E8;color:#3d3d3d;line-height:1.8;">
-         <h2 style="color:#7a1f2b;margin:0 0 16px;">You're all set! 🎁</h2>
-         <p>Hi ${escHtml(name)},</p>
-         <p>Thank you! Your payment of <strong>${total}</strong> for the Texas Faves Holiday Bundle went through.</p>
-         <p><strong>${/^Delivery/.test(m.pickup || '') ? 'Delivery' : 'Pickup'}:</strong> ${/BNI/.test(m.pickup || '') ? "We'll bring your bundle to this year's BNI holiday party."
-            : /^Delivery/.test(m.pickup || '') ? `We'll deliver your bundle on Wednesday, December 17 to ${escHtml((m.pickup || '').replace(/^Delivery on Dec 17 — /, ''))}.`
-            : /Prevail/.test(m.pickup || '') ? "Pick up your bundle at Prevail, 11719 Bee Cave Rd, Suite 200, Bee Cave, TX 78738, any time after December 13."
-            : /^Other — /.test(m.pickup || '') ? `You asked for: ${escHtml((m.pickup || '').replace(/^Other — /, ''))}. We'll reach out to confirm the pickup details.`
-            : "We'll contact you with the pickup date, time and spot."}</p>
-         ${m.gift_note ? `<p><strong>Your gift note:</strong> ${escHtml(m.gift_note)}</p>` : ''}
-         <p>Questions? Just reply to this email.</p>
-         <p style="margin-top:24px;">Happy holidays,<br>Texas Faves</p>
-         <p style="color:#aaa;font-size:11px;margin-top:24px;">Order ref: ${session.id} · texasfaves.com</p>
-       </div>`, [], '', 'Texas Faves'
+    sendEmailTo(email, TF_CONFIRM_SUBJECT,
+      tfConfirmHtml({ name, total, pickup: m.pickup, giftNote: m.gift_note, ref: session.id }), [], '', 'Texas Faves'
     ).catch(err => console.error('[TexasFaves] customer email error:', err.message));
   }
 

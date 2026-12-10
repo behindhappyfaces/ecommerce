@@ -2301,6 +2301,9 @@ async function handleTexasFavesPaid(session) {
     const bniHtml = tfBniEmailHtml(name);
     sendEmailTo(email, TF_BNI_SUBJECT, bniHtml, [], tfBniEmailText(bniHtml))
       .then(() => saveOrderDB(key, { bniEmail: { sentAt: new Date().toISOString(), by: 'Sent automatically' } }))
+      .then(() => sendEmailTo(FROM_EMAIL, `[Copy] BNI email sent to ${name} (${email})`,
+        `<p style="font-family:Arial,sans-serif;color:#666;font-size:13px;margin:0 0 12px;">This is your copy of the BNI email just sent to <strong>${escHtml(name)}</strong> (${escHtml(email)}).</p><hr style="border:0;border-top:1px solid #ddd;margin:0 0 8px;">` + bniHtml,
+        [], `Your copy of the BNI email just sent to ${name} (${email}).\n\n` + tfBniEmailText(bniHtml)))
       .catch(err => console.error('[TexasFaves] BNI email error:', err.message));
   }
 }

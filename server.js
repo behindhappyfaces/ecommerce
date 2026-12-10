@@ -2235,9 +2235,11 @@ async function handleTexasFavesPaid(session) {
   // BNI members: separate reminder about submitting referrals, sent once the bundle is paid
   if (email && m.source === 'BNI Member') {
     const first = escHtml(String(name).trim().split(/\s+/)[0] || 'there');
+    const hr = parseInt(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hour12: false }), 10) % 24;
+    const greet = hr >= 5 && hr < 12 ? 'Good Morning' : hr >= 12 && hr < 17 ? 'Good Afternoon' : hr >= 17 && hr < 22 ? 'Good Evening' : 'Hi';
     sendEmailTo(email, 'Thank you! Your BNI referrals for the Texas Faves bundle',
       `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#2b2b2b;line-height:1.6;font-size:15px;">
-         <p>Good Morning ${first},</p>
+         <p>${greet} ${first},</p>
          <p>First, thank you so much for your order and for supporting our Health &amp; Wellness Power Team! ❤️</p>
          <p>Just a quick reminder to submit your referrals <strong>before our next BNI meeting this month!</strong></p>
          <p>Each bundle purchase represents referrals for our participating members:</p>

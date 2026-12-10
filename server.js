@@ -2231,6 +2231,27 @@ async function handleTexasFavesPaid(session) {
        </div>`
     ).catch(err => console.error('[TexasFaves] customer email error:', err.message));
   }
+
+  // BNI members: separate reminder about submitting referrals, sent once the bundle is paid
+  if (email && m.source === 'BNI Member') {
+    const first = escHtml(String(name).trim().split(/\s+/)[0] || 'there');
+    sendEmailTo(email, 'Thank you! Your BNI referrals for the Texas Faves bundle',
+      `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#2b2b2b;line-height:1.6;font-size:15px;">
+         <p>Good Morning ${first},</p>
+         <p>First, thank you so much for your order and for supporting our Health &amp; Wellness Power Team! ❤️</p>
+         <p>Just a quick reminder to submit your referrals <strong>before our next BNI meeting this month!</strong></p>
+         <p>Each bundle purchase represents referrals for our participating members:</p>
+         <ul style="margin:0 0 16px;padding-left:22px;">
+           <li>Karen</li><li>Leah</li><li>Toni</li><li>Sheryl</li><li>Carly</li><li>Dawn</li><li>Deborah</li>
+         </ul>
+         <p><strong>Please keep in mind that BNI does not allow you to submit a referral to yourself.</strong></p>
+         <p>Each contributing member will TYFCB the value of their individual contribution toward the $116 bundle price.</p>
+         <p>Thank you again for supporting our team and helping make this a success!</p>
+         <p style="margin-top:24px;">Deborah<br>Head Hen in Charge<br>❤️ of Texas Organics!<br>512-803-0333<br>
+           <a href="https://www.heartoftexasorganics.com" style="color:#7a1f2b;">www.heartoftexasorganics.com</a></p>
+       </div>`
+    ).catch(err => console.error('[TexasFaves] BNI email error:', err.message));
+  }
 }
 
 // Block server code, data files, git history and other non-website files from

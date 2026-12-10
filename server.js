@@ -161,10 +161,10 @@ async function sendEmail(subject, html) {
   console.log('Admin email sent:', subject);
 }
 
-async function sendEmailTo(to, subject, html, attachments = [], text = '') {
+async function sendEmailTo(to, subject, html, attachments = [], text = '', fromName = 'Heart of Texas Organics') {
   if (resendClient) {
     const payload = {
-      from: `Heart of Texas Organics <${FROM_EMAIL}>`,
+      from: `${fromName} <${FROM_EMAIL}>`,
       reply_to: FROM_EMAIL,
       to,
       subject,
@@ -178,7 +178,7 @@ async function sendEmailTo(to, subject, html, attachments = [], text = '') {
     if (error) throw new Error(error.message);
   } else if (smtpTransporter) {
     const msg = {
-      from: `Heart of Texas Organics <${process.env.OUTLOOK_USER}>`,
+      from: `${fromName} <${process.env.OUTLOOK_USER}>`,
       replyTo: FROM_EMAIL,
       to,
       subject,
@@ -2071,7 +2071,7 @@ app.post('/api/texas-faves/sales/bni-sample', async (req, res) => {
   if (!who.owner) return res.status(403).json({ error: 'Only the owner can send a sample.' });
   try {
     const bniHtml = tfBniEmailHtml(who.name);
-    await sendEmailTo(FROM_EMAIL, '[Sample] ' + TF_BNI_SUBJECT, bniHtml, [], tfBniEmailText(bniHtml));
+    await sendEmailTo(FROM_EMAIL, '[Sample] ' + TF_BNI_SUBJECT, bniHtml, [], tfBniEmailText(bniHtml), 'Texas Faves');
     await tfLogAccess(req, who.name, 'Sent sample BNI email to ' + FROM_EMAIL);
     res.json({ ok: true, to: FROM_EMAIL });
   } catch (e) {
@@ -2310,7 +2310,7 @@ async function handleTexasFavesPaid(session) {
          <p>Questions? Just reply to this email.</p>
          <p style="margin-top:24px;">Happy holidays,<br>Texas Faves</p>
          <p style="color:#aaa;font-size:11px;margin-top:24px;">Order ref: ${session.id} · texasfaves.com</p>
-       </div>`
+       </div>`, [], '', 'Texas Faves'
     ).catch(err => console.error('[TexasFaves] customer email error:', err.message));
   }
 
@@ -2318,11 +2318,11 @@ async function handleTexasFavesPaid(session) {
   if (email && m.source === 'BNI Member') {
     const key = session.payment_intent || ('sess_' + session.id);
     const bniHtml = tfBniEmailHtml(name);
-    sendEmailTo(email, TF_BNI_SUBJECT, bniHtml, [], tfBniEmailText(bniHtml))
+    sendEmailTo(email, TF_BNI_SUBJECT, bniHtml, [], tfBniEmailText(bniHtml), 'Texas Faves')
       .then(() => saveOrderDB(key, { bniEmail: { sentAt: new Date().toISOString(), by: 'Sent automatically' } }))
       .then(() => sendEmailTo(FROM_EMAIL, `[Copy] BNI email sent to ${name} (${email})`,
         `<p style="font-family:Arial,sans-serif;color:#666;font-size:13px;margin:0 0 12px;">This is your copy of the BNI email just sent to <strong>${escHtml(name)}</strong> (${escHtml(email)}).</p><hr style="border:0;border-top:1px solid #ddd;margin:0 0 8px;">` + bniHtml,
-        [], `Your copy of the BNI email just sent to ${name} (${email}).\n\n` + tfBniEmailText(bniHtml)))
+        [], `Your copy of the BNI email just sent to ${name} (${email}).\n\n` + tfBniEmailText(bniHtml), 'Texas Faves'))
       .catch(err => console.error('[TexasFaves] BNI email error:', err.message));
   }
 }

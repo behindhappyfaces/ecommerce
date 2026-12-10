@@ -2214,7 +2214,6 @@ function tfBniEmailHtml(name) {
          <ul style="margin:0 0 16px;padding-left:22px;">
            <li>Karen</li><li>Leah</li><li>Toni</li><li>Sheryl</li><li>Carly</li><li>Dawn</li><li>Deborah</li>
          </ul>
-         <p><strong>Please keep in mind that BNI does not allow you to submit a referral to yourself.</strong></p>
          <p>Each contributing member will TYFCB the value of their individual contribution toward the $116 bundle price.</p>
          <p>Thank you again for supporting our team and helping make this a success!</p>
          <p style="margin-top:24px;">Deborah<br>Head Hen in Charge<br>❤️ of Texas Organics!<br>512-803-0333<br>

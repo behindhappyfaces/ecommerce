@@ -2051,7 +2051,8 @@ app.post('/api/texas-faves/sales/bni-sample', async (req, res) => {
   if (!who) return res.status(401).json({ error: 'Please sign in again.' });
   if (!who.owner) return res.status(403).json({ error: 'Only the owner can send a sample.' });
   try {
-    await sendEmailTo(FROM_EMAIL, '[Sample] ' + TF_BNI_SUBJECT, tfBniEmailHtml(who.name));
+    const bniHtml = tfBniEmailHtml(who.name);
+    await sendEmailTo(FROM_EMAIL, '[Sample] ' + TF_BNI_SUBJECT, bniHtml, [], tfBniEmailText(bniHtml));
     await tfLogAccess(req, who.name, 'Sent sample BNI email to ' + FROM_EMAIL);
     res.json({ ok: true, to: FROM_EMAIL });
   } catch (e) {
@@ -2202,6 +2203,10 @@ async function tfBackfillSheet() {
 setTimeout(tfBackfillSheet, 15000);
 
 const TF_BNI_SUBJECT = 'Thank you! Your BNI referrals for the Texas Faves bundle';
+function tfBniEmailText(html) {   // plain-text twin of the BNI email (helps spam filters)
+  return html.replace(/<li>/g, '- ').replace(/<\/(p|li|ul)>|<br\s*\/?>/g, '\n').replace(/<a [^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/g, '$2 ($1)')
+    .replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/[ \t]+/g, ' ').replace(/\n\s*\n\s*/g, '\n\n').trim();
+}
 function tfBniEmailHtml(name) {
   const first = escHtml(String(name).trim().split(/\s+/)[0] || 'there');
   const hr = parseInt(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hour12: false }), 10) % 24;
@@ -2293,7 +2298,8 @@ async function handleTexasFavesPaid(session) {
   // BNI members: separate reminder about submitting referrals, sent once the bundle is paid (new buyers only)
   if (email && m.source === 'BNI Member') {
     const key = session.payment_intent || ('sess_' + session.id);
-    sendEmailTo(email, TF_BNI_SUBJECT, tfBniEmailHtml(name))
+    const bniHtml = tfBniEmailHtml(name);
+    sendEmailTo(email, TF_BNI_SUBJECT, bniHtml, [], tfBniEmailText(bniHtml))
       .then(() => saveOrderDB(key, { bniEmail: { sentAt: new Date().toISOString(), by: 'Sent automatically' } }))
       .catch(err => console.error('[TexasFaves] BNI email error:', err.message));
   }

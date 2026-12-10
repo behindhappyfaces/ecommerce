@@ -2216,8 +2216,7 @@ function tfBniEmailHtml(name) {
          </ul>
          <p>Each contributing member will TYFCB the value of their individual contribution toward the $116 bundle price.</p>
          <p>Thank you again for supporting our team and helping make this a success!</p>
-         <p style="margin-top:24px;">Deborah<br>Head Hen in Charge<br>❤️ of Texas Organics!<br>512-803-0333<br>
-           <a href="https://www.heartoftexasorganics.com" style="color:#7a1f2b;">www.heartoftexasorganics.com</a></p>
+         <p style="margin-top:24px;">Deborah<br>Head Hen in Charge<br><a href="https://www.heartoftexasorganics.com" style="color:#7a1f2b;">❤️ of Texas Organics!</a><br>512-803-0333</p>
        </div>`;
 }
 

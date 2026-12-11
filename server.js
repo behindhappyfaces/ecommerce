@@ -2098,6 +2098,27 @@ app.get('/api/texas-faves/sales/email-status', async (req, res) => {   // owner-
   }
 });
 
+app.post('/api/texas-faves/sales/set-pickup', async (req, res) => {   // owner-only: fill in pickup for an order
+  tfCors(req, res);
+  const who = tfReadToken(req.headers['x-sales-token']);
+  if (!who) return res.status(401).json({ error: 'Please sign in again.' });
+  if (!who.owner) return res.status(403).json({ error: 'Only the owner can change pickup.' });
+  const ref = String((req.body || {}).ref || '').slice(0, 200);
+  const pickup = String((req.body || {}).pickup || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 160);
+  if (!pickup) return res.status(400).json({ error: 'Pickup is required.' });
+  try {
+    const orders = await readOrdersDB();
+    const o = orders[ref];
+    if (!o || o.source !== 'texasfaves') return res.status(404).json({ error: 'Order not found.' });
+    await saveOrderDB(ref, { pickupLocation: pickup });
+    await tfLogAccess(req, who.name, `Set pickup for ${o.customerName || 'a buyer'}: ${pickup}`);
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('[TexasFaves] set-pickup error:', e.message);
+    res.status(500).json({ error: 'Could not save. Try again.' });
+  }
+});
+
 app.post('/api/texas-faves/sales/bni-sample', async (req, res) => {
   tfCors(req, res);
   const who = tfReadToken(req.headers['x-sales-token']);

@@ -599,8 +599,15 @@ function renderCart() {
   // For subscriptions with promo: monthly total shows full recurring price;
   // first-week discount is shown separately in promoMsg
   const baseTotal    = subscribing ? monthlyPrice : getTotal();
-  const displayTotal = (!subscribing && savedPromoAmt) ? baseTotal - savedPromoAmt : baseTotal;
-  totalLabel.textContent = subscribing ? 'Monthly total' : 'Subtotal';
+  // Sales tax from an admin cart link — same math the server uses at checkout
+  // (taxable, non-free, non-bundle items only), so the drawer total matches Stripe.
+  const cartTaxRatePct = parseFloat(localStorage.getItem('hoto-cart-tax-rate') || '0');
+  const cartTaxCents = (!subscribing && cartTaxRatePct > 0)
+    ? Math.round(cart.items.reduce((s, i) =>
+        s + (i.taxable && !i.free && !BUNDLE_IDS.has(i.id) ? (i.price || 0) * i.qty : 0), 0) * cartTaxRatePct / 100)
+    : 0;
+  const displayTotal = ((!subscribing && savedPromoAmt) ? baseTotal - savedPromoAmt : baseTotal) + cartTaxCents;
+  totalLabel.textContent = subscribing ? 'Monthly total' : (cartTaxCents > 0 ? 'Total' : 'Subtotal');
 
   const totalAmount = document.createElement('span');
   totalAmount.id = 'cart-total';
@@ -721,6 +728,14 @@ function renderCart() {
 
   footer.appendChild(promoRow);
   footer.appendChild(promoMsg);
+  if (cartTaxCents > 0) {
+    const taxRow = document.createElement('p');
+    taxRow.style.cssText = 'font-family:var(--font-sans);font-size:0.78rem;color:#888;margin:0 0 6px;display:flex;justify-content:space-between;';
+    const taxLbl = document.createElement('span'); taxLbl.textContent = 'Sales Tax (' + cartTaxRatePct + '%)';
+    const taxAmt = document.createElement('span'); taxAmt.textContent = fmt(cartTaxCents);
+    taxRow.appendChild(taxLbl); taxRow.appendChild(taxAmt);
+    footer.appendChild(taxRow);
+  }
   footer.appendChild(totalRow);
   footer.appendChild(note);
   footer.appendChild(checkoutBtn);

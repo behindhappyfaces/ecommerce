@@ -4215,6 +4215,10 @@ app.patch('/admin/cart-links/:token', requireAdmin, express.json(), async (req, 
     const allowed = ['note', 'email', 'name', 'phone', 'source', 'subject', 'items', 'discount'];
     const updates = {};
     allowed.forEach(k => { if (req.body[k] !== undefined) updates[k] = req.body[k]; });
+    if (req.body.taxRate !== undefined) {
+      const t = parseFloat(req.body.taxRate) || 0;
+      updates.taxRate = t > 0 ? t : 0;
+    }
     await updatePendingCartDB(req.params.token, updates);
     res.json({ ok: true });
   } catch (e) {

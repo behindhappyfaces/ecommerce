@@ -4746,6 +4746,12 @@
       document.getElementById('cl-discount-type').value   = d ? (d.type || 'percent') : 'percent';
       document.getElementById('cl-discount-label').value  = d ? (d.label || '') : '';
 
+      // Sales tax — restore so saving the edit doesn't silently drop it
+      const editTax = parseFloat(cart.taxRate) || 0;
+      document.getElementById('cl-tax-enable').checked = editTax > 0;
+      document.getElementById('cl-tax-rate').value     = editTax > 0 ? editTax : '8.25';
+      document.getElementById('cl-tax-rate').disabled  = !(editTax > 0);
+
       // Customer info + note
       document.getElementById('cl-cust-name').value  = cart.name  || '';
       document.getElementById('cl-cust-email').value = cart.email || '';
@@ -4816,7 +4822,7 @@
           const res = await fetch(`/admin/cart-links/${_editingCartToken}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + (localStorage.getItem('inv_token') || '') },
-            body: JSON.stringify({ items, note, discount, name: custName, email: custEmail, phone: custPhone, source: custSource }),
+            body: JSON.stringify({ items, note, discount, taxRate, name: custName, email: custEmail, phone: custPhone, source: custSource }),
           });
           const data = await res.json();
           if (!data.ok) throw new Error(data.error || 'Failed');

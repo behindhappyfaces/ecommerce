@@ -3935,7 +3935,7 @@ function formatCartNoteHtml(note) {
 }
 
 // Builds the "your custom order is ready" email shared by send + resend
-function cartLinkEmailHtml({ name, note, items = [], total, discount, cartUrl }) {
+function cartLinkEmailHtml({ name, note, items = [], total, discount, tax, cartUrl }) {
   const greeting = name ? `Hi ${name},` : 'Hello,';
   const noteHtml  = formatCartNoteHtml(note);
   const noteBlock = noteHtml ? `<div style="margin:0 0 24px;">${noteHtml}</div>` : '';
@@ -3989,6 +3989,10 @@ function cartLinkEmailHtml({ name, note, items = [], total, discount, cartUrl })
             ${discount ? `<tr>
               <td colspan="2" style="padding:8px 12px;font-size:14px;color:#2a7a2a;">${discount.label || 'Discount'}</td>
               <td style="padding:8px 12px;font-size:14px;color:#2a7a2a;text-align:right;">-${discount.type === 'percent' ? discount.amount + '%' : '$' + discount.amount}</td>
+            </tr>` : ''}
+            ${tax ? `<tr>
+              <td colspan="2" style="padding:8px 12px;font-size:14px;color:#666;">${tax.label}</td>
+              <td style="padding:8px 12px;font-size:14px;color:#666;text-align:right;">${tax.amount}</td>
             </tr>` : ''}
             ${total ? `<tfoot><tr>
               <td colspan="2" style="padding:12px;font-weight:700;font-size:14px;color:#2C3E2D;border-top:2px solid #e8e2d6;">Total</td>
@@ -4052,19 +4056,16 @@ app.post('/admin/cart-links/:token/resend', requireAdmin, express.json(), async 
     if (!cart) return res.status(404).json({ error: 'Cart link not found' });
     if (!cart.email) return res.status(400).json({ error: 'This cart link has no customer email on file' });
 
-    const siteUrl = process.env.SITE_URL || 'https://www.heartoftexasorganics.com';
-    const cartUrl = `${siteUrl}/offerings.html?rc=${cart.token}`;
+    const html = buildCartPreviewHtml(cart);
+    // Values for the customer sheet record below (total includes sales tax, like the email)
+    const siteUrl  = process.env.SITE_URL || 'https://www.heartoftexasorganics.com';
+    const cartUrl  = `${siteUrl}/offerings.html?rc=${cart.token}`;
     const itemRows = (cart.items || []).map(i => ({
       name: i.name + (i.free ? ' (FREE)' : ''),
       qty: 'x' + (i.quantity || 1),
       price: i.free ? 'FREE' : (i.price ? '$' + (i.price / 100).toFixed(2) : '—'),
     }));
-    const subtotal = cartSubtotalCents(cart.items);
-    const total    = applyCartDiscount(subtotal, cart.discount);
-    const html = cartLinkEmailHtml({
-      name: cart.name, note: cart.note, items: itemRows,
-      total: '$' + (total / 100).toFixed(2), discount: cart.discount, cartUrl,
-    });
+    const total = applyCartDiscount(cartSubtotalCents(cart.items), cart.discount) + cartTaxCents(cart);
 
     const subject = (req.body?.subject || '').trim() || cart.subject || 'Your custom order from Heart of Texas Organics 🌿';
     const sentAt  = new Date().toISOString();
@@ -4125,6 +4126,17 @@ function cartSubtotalCents(items) {
   return (items || []).reduce((s, i) => s + (i.free ? 0 : (i.price || 0) * (i.quantity || 1)), 0);
 }
 
+// Sales tax for a cart link — same rule as Stripe checkout: taxable, non-free,
+// non-bundle items only, on the un-discounted taxable subtotal.
+const CART_TAX_EXEMPT_IDS = new Set(['sampler-box','bread-box','harvest-subscription','farm-box','bundle-farm','bundle-turkey','bundle-4th-july','chicken-dinner-roll-bundle','breakfast-bundle']);
+function cartTaxCents(cart) {
+  const pct = parseFloat(cart.taxRate) || 0;
+  if (pct <= 0) return 0;
+  const taxable = (cart.items || []).reduce((s, i) =>
+    s + (i.taxable && !i.free && !CART_TAX_EXEMPT_IDS.has(i.id) ? (i.price || 0) * (i.quantity || 1) : 0), 0);
+  return Math.round(taxable * pct / 100);
+}
+
 function applyCartDiscount(subtotalCents, discount) {
   if (!discount || !discount.amount) return subtotalCents;
   if (discount.type === 'percent') return Math.round(subtotalCents * (1 - discount.amount / 100));
@@ -4142,11 +4154,13 @@ function buildCartPreviewHtml(cart, noteOverride) {
     price: i.free ? 'FREE' : (i.price ? '$' + (i.price / 100).toFixed(2) : '—'),
   }));
   const subtotal = cartSubtotalCents(cart.items);
-  const total    = applyCartDiscount(subtotal, cart.discount);
+  const taxCents = cartTaxCents(cart);
+  const total    = applyCartDiscount(subtotal, cart.discount) + taxCents;
+  const tax      = taxCents > 0 ? { label: `Sales Tax (${parseFloat(cart.taxRate)}%)`, amount: '$' + (taxCents / 100).toFixed(2) } : null;
   const note = noteOverride !== undefined ? noteOverride : cart.note;
   const emailHtml = cartLinkEmailHtml({
     name: cart.name, note, items: itemRows,
-    total: '$' + (total / 100).toFixed(2), discount: cart.discount, cartUrl,
+    total: '$' + (total / 100).toFixed(2), discount: cart.discount, tax, cartUrl,
   });
   return emailHtml;
 }

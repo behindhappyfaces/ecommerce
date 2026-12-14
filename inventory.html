@@ -5045,9 +5045,15 @@
     const items    = c.items || [];
     const subtotal = items.reduce((s, i) => s + (i.free ? 0 : (i.price || 0) * (i.quantity || 1)), 0);
     const disc     = c.discount;
-    const total    = disc && disc.amount
+    const totalBeforeTax = disc && disc.amount
       ? (disc.type === 'percent' ? Math.round(subtotal * (1 - disc.amount / 100)) : Math.max(0, subtotal - Math.round(disc.amount * 100)))
       : subtotal;
+    // Sales tax — same rule as checkout/email: taxable, non-free, non-bundle items
+    const TAX_EXEMPT = ['sampler-box','bread-box','harvest-subscription','farm-box','bundle-farm','bundle-turkey','bundle-4th-july','chicken-dinner-roll-bundle','breakfast-bundle'];
+    const taxPct   = parseFloat(c.taxRate) || 0;
+    const taxCents = taxPct > 0 ? Math.round(items.reduce((s, i) =>
+      s + (i.taxable && !i.free && !TAX_EXEMPT.includes(i.id) ? (i.price || 0) * (i.quantity || 1) : 0), 0) * taxPct / 100) : 0;
+    const total    = totalBeforeTax + taxCents;
     const sentDate = c.createdAt ? new Date(c.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '—';
     const statusBadge = (c.completed
       ? '<span style="color:#6fcf97;">&#10003; Completed</span>'
@@ -5114,7 +5120,7 @@
       <td><input type="checkbox" class="cl-row-cb" data-token="${c.token}" style="cursor:pointer;accent-color:var(--terra);"></td>
       <td>${custLine}</td>
       <td>${itemCell}</td>
-      <td>$${(total / 100).toFixed(2)}${disc && disc.amount ? `<br><span style="font-size:0.7rem;color:#6fcf97;">${disc.type === 'percent' ? '-' + disc.amount + '%' : '-$' + disc.amount} off</span>` : ''}</td>
+      <td>$${(total / 100).toFixed(2)}${disc && disc.amount ? `<br><span style="font-size:0.7rem;color:#6fcf97;">${disc.type === 'percent' ? '-' + disc.amount + '%' : '-$' + disc.amount} off</span>` : ''}${taxCents > 0 ? `<br><span style="font-size:0.7rem;color:#aaa;">incl. $${(taxCents / 100).toFixed(2)} tax</span>` : ''}</td>
       <td style="font-size:0.78rem;color:#aaa;">${sentDate}<br>${emailBadge}</td>
       <td>${statusBadge}</td>
       <td style="white-space:nowrap;display:flex;flex-wrap:wrap;gap:4px;align-items:center;">

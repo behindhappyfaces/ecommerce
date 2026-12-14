@@ -3973,7 +3973,7 @@ function cartLinkEmailHtml({ name, note, items = [], total, discount, tax, cartU
           <p style="margin:0 0 24px;font-size:15px;color:#444;line-height:1.8;">
             ~Deborah<br>
             Head Hen in Charge<br>
-            ❤️ of Texas's Organics!
+            <a href="https://www.heartoftexasorganics.com" style="color:#7a1f2b;text-decoration:underline;">❤️ of Texas's Organics!</a>
           </p>
 
           ${items.length ? `

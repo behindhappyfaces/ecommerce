@@ -2098,6 +2098,37 @@ app.get('/api/texas-faves/sales/email-status', async (req, res) => {   // owner-
   }
 });
 
+app.post('/api/texas-faves/sales/add-sale', async (req, res) => {   // owner-only: record an in-person / offline sale (takes 1 bundle per qty from stock)
+  tfCors(req, res);
+  const who = tfReadToken(req.headers['x-sales-token']);
+  if (!who) return res.status(401).json({ error: 'Please sign in again.' });
+  if (!who.owner) return res.status(403).json({ error: 'Only the owner can add sales.' });
+  const b = req.body || {};
+  const clean = (v, n) => String(v || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
+  const name = clean(b.name, 80);
+  const qty = Math.max(1, Math.min(10, parseInt(b.qty, 10) || 1));
+  const amountCents = Math.max(0, parseInt(b.amountCents, 10) || 0);
+  if (!name || !amountCents) return res.status(400).json({ error: 'Name and amount are required.' });
+  try {
+    const key = 'manual_' + Date.now();
+    const r = await db.adjustStock(TF_PRODUCT_ID, -qty);
+    await db.addTransaction(TF_PRODUCT_ID, 'sale', -qty, null, key, 'Texas Faves in-person sale — ' + name, 'in person', r?.before, r?.after);
+    await saveOrderDB(key, {
+      status: 'COMPLETED', source: 'texasfaves', total: amountCents,
+      items: [{ name: 'Texas Faves Holiday Bundle', qty }], paymentMethod: clean(b.payment, 40) || 'in person',
+      created: new Date().toISOString(), customerName: name,
+      deliveryMethod: 'pickup', pickupLocation: clean(b.pickup, 160) || 'Picked up in person',
+      customerNotes: `texasfaves.com · Heard about us: ${clean(b.heard, 100) || 'In person'}`,
+      manual: true,
+    });
+    await tfLogAccess(req, who.name, `Added in-person sale: ${name} (${qty})`);
+    res.json({ ok: true, remaining: r?.after });
+  } catch (e) {
+    console.error('[TexasFaves] add-sale error:', e.message);
+    res.status(500).json({ error: 'Could not add the sale.' });
+  }
+});
+
 app.post('/api/texas-faves/sales/set-pickup', async (req, res) => {   // owner-only: fill in pickup for an order
   tfCors(req, res);
   const who = tfReadToken(req.headers['x-sales-token']);

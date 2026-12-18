@@ -947,6 +947,16 @@ const BUTTER_SIZES = [
 ];
 const BUTTER_TYPES = ['Sea Salt', 'Unsalted', 'Rosemary (+$4)'];
 const BUTTER_ROSEMARY_UPCHARGE = 400; // $4
+// ½ lb salted (Sea Salt) is $18; ½ lb unsalted stays $17
+const BUTTER_SALTED_HALF_UPCHARGE = 100; // $1
+
+function butterPrice(sizeId, type) {
+  const size = BUTTER_SIZES.find(s => s.id === sizeId) || BUTTER_SIZES[0];
+  let cents = size.price;
+  if (type.startsWith('Rosemary')) cents += BUTTER_ROSEMARY_UPCHARGE;
+  if (size.id === 'half' && type === 'Sea Salt') cents += BUTTER_SALTED_HALF_UPCHARGE;
+  return cents;
+}
 
 function injectButterModal() {
   if (document.getElementById('butter-modal-overlay')) return;
@@ -997,6 +1007,7 @@ function injectButterModal() {
     text.textContent = s.label;
     const price = document.createElement('span');
     price.style.cssText = 'font-family:var(--font-sans);font-size:0.82rem;color:rgba(44,62,45,0.5);';
+    price.dataset.butSize = s.id;
     price.textContent = fmt(s.price);
     label.appendChild(radio); label.appendChild(text); label.appendChild(price);
     sizesEl.appendChild(label);
@@ -1016,7 +1027,7 @@ function injectButterModal() {
     const size = BUTTER_SIZES.find(s => s.id === sizeId) || BUTTER_SIZES[0];
     const type = document.getElementById('but-type').value;
     const rosemary = type.startsWith('Rosemary');
-    const priceCents = size.price + (rosemary ? BUTTER_ROSEMARY_UPCHARGE : 0);
+    const priceCents = butterPrice(size.id, type);
     const typeLabel = rosemary ? 'Rosemary' : type;
     const name = 'Real Cream Butter — ' + size.label + ', ' + typeLabel;
 
@@ -1035,8 +1046,9 @@ function butUpdateTotal() {
   const sizeId = document.querySelector('input[name="but-size"]:checked')?.value || 'half';
   const size = BUTTER_SIZES.find(s => s.id === sizeId) || BUTTER_SIZES[0];
   const type = document.getElementById('but-type')?.value || '';
-  const rosemary = type.startsWith('Rosemary');
-  const total = size.price + (rosemary ? BUTTER_ROSEMARY_UPCHARGE : 0);
+  const total = butterPrice(size.id, type);
+  // Each size row shows its price for the type currently chosen
+  document.querySelectorAll('[data-but-size]').forEach(el => { el.textContent = fmt(butterPrice(el.dataset.butSize, type)); });
   const el = document.getElementById('but-total');
   if (el) el.textContent = fmt(total);
 }

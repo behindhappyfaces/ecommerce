@@ -3088,11 +3088,18 @@ app.post('/create-checkout-session', async (req, res) => {
         // Collect discount — will be validated against subtotal below
         cartDiscountCents += Math.abs(Math.round(item.price || 0)) * (item.quantity || 1);
       } else {
+        // Cart-link item on sale — show the savings under the item name on Stripe
+        const regCents = Math.round(Number(item.regularPrice) || 0);
+        const unitCents = Math.round(item.price || 0);
+        const productData = { name: item.name };
+        if (regCents > unitCents && unitCents >= 0) {
+          productData.description = `Sale: $${((regCents - unitCents) / 100).toFixed(2)} off each (regularly $${(regCents / 100).toFixed(2)})`;
+        }
         lineItems.push({
           price_data: {
             currency: 'usd',
-            product_data: { name: item.name },
-            unit_amount: Math.round(item.price || 0),
+            product_data: productData,
+            unit_amount: unitCents,
           },
           quantity: item.quantity,
         });
@@ -4028,6 +4035,21 @@ function formatCartNoteHtml(note) {
 }
 
 // Builds the "your custom order is ready" email shared by send + resend
+// One item row for the cart-link email — free, on sale, or regular price
+function cartLinkEmailItemRow(i) {
+  const qty = i.quantity || 1;
+  if (i.free) return { name: i.name + ' (FREE)', qty: 'x' + qty, price: 'FREE' };
+  if (i.regularPrice > i.price) {
+    const off = ((i.regularPrice - i.price) * qty / 100).toFixed(2);
+    return {
+      name: i.name, qty: 'x' + qty,
+      price: `<span style="text-decoration:line-through;color:#999;">$${(i.regularPrice / 100).toFixed(2)}</span> $${(i.price / 100).toFixed(2)}`
+           + `<br><span style="font-size:12px;color:#2a7a2a;font-weight:600;">Sale −$${off}</span>`,
+    };
+  }
+  return { name: i.name, qty: 'x' + qty, price: i.price ? '$' + (i.price / 100).toFixed(2) : '—' };
+}
+
 function cartLinkEmailHtml({ name, note, items = [], total, discount, tax, cartUrl }) {
   const greeting = name ? `Hi ${name},` : 'Hello,';
   const noteHtml  = formatCartNoteHtml(note);
@@ -4153,11 +4175,7 @@ app.post('/admin/cart-links/:token/resend', requireAdmin, express.json(), async 
     // Values for the customer sheet record below (total includes sales tax, like the email)
     const siteUrl  = process.env.SITE_URL || 'https://www.heartoftexasorganics.com';
     const cartUrl  = `${siteUrl}/offerings.html?rc=${cart.token}`;
-    const itemRows = (cart.items || []).map(i => ({
-      name: i.name + (i.free ? ' (FREE)' : ''),
-      qty: 'x' + (i.quantity || 1),
-      price: i.free ? 'FREE' : (i.price ? '$' + (i.price / 100).toFixed(2) : '—'),
-    }));
+    const itemRows = (cart.items || []).map(cartLinkEmailItemRow);
     const total = applyCartDiscount(cartSubtotalCents(cart.items), cart.discount) + cartTaxCents(cart);
 
     const subject = (req.body?.subject || '').trim() || cart.subject || 'Your custom order from Heart of Texas Organics 🌿';
@@ -4241,11 +4259,7 @@ function applyCartDiscount(subtotalCents, discount) {
 function buildCartPreviewHtml(cart, noteOverride) {
   const siteUrl = process.env.SITE_URL || 'https://www.heartoftexasorganics.com';
   const cartUrl = `${siteUrl}/offerings.html?rc=${cart.token}`;
-  const itemRows = (cart.items || []).map(i => ({
-    name: i.name + (i.free ? ' (FREE)' : ''),
-    qty: 'x' + (i.quantity || 1),
-    price: i.free ? 'FREE' : (i.price ? '$' + (i.price / 100).toFixed(2) : '—'),
-  }));
+  const itemRows = (cart.items || []).map(cartLinkEmailItemRow);
   const subtotal = cartSubtotalCents(cart.items);
   const taxCents = cartTaxCents(cart);
   const total    = applyCartDiscount(subtotal, cart.discount) + taxCents;

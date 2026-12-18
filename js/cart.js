@@ -113,6 +113,20 @@ function isWorkshopOnlyCart() {
   return items.length > 0 && items.every(i => (i.id || '').startsWith('workshop-'));
 }
 
+// Per-item sale from a cart link: regular price struck through, sale price,
+// and the amount saved on that line.
+function appendSalePrice(el, item, qty) {
+  const was = document.createElement('span');
+  was.style.cssText = 'text-decoration:line-through;opacity:0.6;';
+  was.textContent = fmt(item.regularPrice);
+  const now = document.createElement('span');
+  now.textContent = ' ' + fmt(item.price);
+  const off = document.createElement('span');
+  off.style.cssText = 'display:block;font-size:0.72rem;font-weight:600;color:#2a7a2a;';
+  off.textContent = 'Sale: −' + fmt((item.regularPrice - item.price) * (qty || 1));
+  el.append(was, now, off);
+}
+
 // Items sold only in fixed increments (e.g. cinnamon rolls: half-dozen minimum)
 const QTY_STEP = { 'cinnamon-rolls': 6 };
 
@@ -411,7 +425,7 @@ function renderCart() {
   const SUBSCRIPTION_BOX_IDS = new Set(['bread-box', 'harvest-subscription', 'farm-box']);
   const subscribing = !!adminSub && SUBSCRIPTION_BOX_IDS.has(adminSub.token);
 
-  cart.items.filter(({ id, name }) => PRODUCTS[id] || name).forEach(({ id, qty, price: itemPrice, name: storedName }) => {
+  cart.items.filter(({ id, name }) => PRODUCTS[id] || name).forEach(({ id, qty, price: itemPrice, name: storedName, regularPrice, free }) => {
     const p = PRODUCTS[id];
     const displayName  = storedName || (p && p.name) || id;
     const basePrice    = itemPrice || (p ? p.price : 0);
@@ -438,6 +452,8 @@ function renderCart() {
     if (displayPrice < 0) {
       price.textContent = '-' + fmt(Math.abs(displayPrice));
       price.style.color = '#2a7a2a';
+    } else if (!free && regularPrice > displayPrice) {
+      appendSalePrice(price, { regularPrice, price: displayPrice }, qty);
     } else {
       price.textContent = fmt(displayPrice);
     }
@@ -1809,9 +1825,11 @@ async function submitOrderWithDetails() {
 
   const items = cart.items
     .filter(({ id, name }) => PRODUCTS[id] || name)
-    .map(({ id, qty, price, name: storedName, taxable, free }) => {
+    .map(({ id, qty, price, name: storedName, taxable, free, regularPrice }) => {
       const p = PRODUCTS[id];
-      return { id, name: storedName || (p && p.name) || id, price: free ? 0 : (price ?? (p ? p.price : 0)), quantity: qty, taxable: !!taxable };
+      const out = { id, name: storedName || (p && p.name) || id, price: free ? 0 : (price ?? (p ? p.price : 0)), quantity: qty, taxable: !!taxable };
+      if (!free && regularPrice > out.price) out.regularPrice = regularPrice;
+      return out;
     });
 
   const promoCode = localStorage.getItem('hoto-promo-code') || null;
@@ -1856,9 +1874,11 @@ async function checkout(deliveryMethod, pickupLocation, pickupContact) {
 
   const items = cart.items
     .filter(({ id, name }) => PRODUCTS[id] || name)
-    .map(({ id, qty, price, name: storedName, taxable, free }) => {
+    .map(({ id, qty, price, name: storedName, taxable, free, regularPrice }) => {
       const p = PRODUCTS[id];
-      return { id, name: storedName || (p && p.name) || id, price: free ? 0 : (price || (p ? p.price : 0)), quantity: qty, taxable: !!taxable };
+      const out = { id, name: storedName || (p && p.name) || id, price: free ? 0 : (price || (p ? p.price : 0)), quantity: qty, taxable: !!taxable };
+      if (!free && regularPrice > out.price) out.regularPrice = regularPrice;
+      return out;
     });
 
   const promoCode = localStorage.getItem('hoto-promo-code') || null;
@@ -3850,6 +3870,7 @@ async function subscribe(subId, name, price, deliveryMethod, pickupLocation, swa
         var itemId = pid || item.id;
         var cartItem = { id: itemId, qty: item.quantity || item.qty || 1, price: item.price != null ? item.price : (pid ? PRODUCTS[pid].price : 0), taxable: BUNDLE_IDS.has(itemId) ? false : !!item.taxable, free: !!item.free };
         if (!pid && item.name) cartItem.name = item.name;
+        if (!cartItem.free && item.regularPrice > cartItem.price) cartItem.regularPrice = item.regularPrice;
         cart.items.push(cartItem);
       });
       if (cart.items.length) {
@@ -3924,6 +3945,8 @@ async function subscribe(subId, name, price, deliveryMethod, pickupLocation, swa
                 freeSpan.textContent = ' FREE';
                 priceEl.appendChild(origPriceSpan);
                 priceEl.appendChild(freeSpan);
+              } else if (item.regularPrice > price) {
+                appendSalePrice(priceEl, { regularPrice: item.regularPrice, price: price }, item.qty);
               } else {
                 priceEl.textContent = '$' + (price / 100).toFixed(2);
               }

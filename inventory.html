@@ -1132,8 +1132,8 @@
       <input id="cl-note" type="text" placeholder="e.g. Hi Jane! Here's your custom order…" style="width:100%;max-width:420px;padding:8px 10px;background:#1a1a1a;border:1px solid #333;border-radius:6px;color:#f0ebe4;font-size:0.85rem;">
     </div>
 
-    <table class="data" style="max-width:620px;margin-bottom:8px;">
-      <thead><tr><th>Item Name</th><th style="width:70px;">Qty</th><th style="width:100px;">Unit Price</th><th style="width:58px;">Taxable</th><th style="width:50px;">Free</th><th style="width:36px;"></th></tr></thead>
+    <table class="data" style="max-width:760px;margin-bottom:8px;">
+      <thead><tr><th>Item Name</th><th style="width:70px;">Qty</th><th style="width:100px;">Unit Price</th><th style="width:140px;" title="Take money off just this item">Item Sale</th><th style="width:58px;">Taxable</th><th style="width:50px;">Free</th><th style="width:36px;"></th></tr></thead>
       <tbody id="cl-product-rows"></tbody>
     </table>
 
@@ -4287,6 +4287,29 @@
     const tbody = document.getElementById('cl-product-rows');
     const INP = 'padding:4px 6px;background:#1a1a1a;border:1px solid #333;border-radius:4px;color:#f0ebe4;font-size:0.82rem;';
 
+    // Per-item sale: an amount off just this item ($ or %), shown to the customer
+    // as the regular price struck through with the savings.
+    function makeSaleTd(id) {
+      const amt = document.createElement('input');
+      amt.type = 'number'; amt.min = 0; amt.step = '0.01'; amt.placeholder = '0';
+      amt.dataset.saleFor = id;
+      amt.style.cssText = INP + 'width:62px;';
+      const type = document.createElement('select');
+      type.dataset.saleTypeFor = id;
+      type.style.cssText = INP + 'width:64px;padding-left:4px;padding-right:2px;';
+      type.innerHTML = '<option value="fixed">$ off</option><option value="percent">% off</option>';
+      const td = document.createElement('td');
+      td.style.cssText = 'white-space:nowrap;';
+      td.append(amt, document.createTextNode(' '), type);
+      return td;
+    }
+    // Returns the sale in cents for one unit, capped at the unit price
+    function clSaleCents(priceCents, amount, type) {
+      if (!(amount > 0) || !(priceCents > 0)) return 0;
+      const c = type === 'percent' ? Math.round(priceCents * Math.min(amount, 100) / 100) : Math.round(amount * 100);
+      return Math.min(c, priceCents);
+    }
+
     function addRow(id, name, priceCents, isCustom) {
       const tr = document.createElement('tr');
       tr.dataset.rowId = id;
@@ -4368,6 +4391,7 @@
       tr.appendChild(nameTd);
       tr.appendChild(qtyTd);
       tr.appendChild(priceTd);
+      tr.appendChild(makeSaleTd(id));
       tr.appendChild(taxTd);
       tr.appendChild(freeTd);
       tr.appendChild(removeTd);
@@ -4447,6 +4471,7 @@
       removeTd.appendChild(deleteBtn);
 
       tr.appendChild(nameTd); tr.appendChild(qtyTd); tr.appendChild(priceTd);
+      tr.appendChild(makeSaleTd(p.id));
       tr.appendChild(taxTd); tr.appendChild(freeTd); tr.appendChild(removeTd);
       tbody.appendChild(tr);
     }
@@ -4622,6 +4647,8 @@
           price:    tr.querySelector(`[data-price-for="${id}"]`).value,
           taxable:  tr.querySelector(`[data-taxable-for="${id}"]`).checked,
           free:     tr.querySelector(`[data-free-for="${id}"]`).checked,
+          sale:     tr.querySelector(`[data-sale-for="${id}"]`)?.value || '',
+          saleType: tr.querySelector(`[data-sale-type-for="${id}"]`)?.value || 'fixed',
         };
       });
       const draft = {
@@ -4667,6 +4694,10 @@
         tr.querySelector(`[data-price-for="${r.id}"]`).value = r.price;
         tr.querySelector(`[data-taxable-for="${r.id}"]`).checked = r.taxable;
         tr.querySelector(`[data-free-for="${r.id}"]`).checked = r.free;
+        const saleInp = tr.querySelector(`[data-sale-for="${r.id}"]`);
+        const saleSel = tr.querySelector(`[data-sale-type-for="${r.id}"]`);
+        if (saleInp) saleInp.value = r.sale || '';
+        if (saleSel) saleSel.value = r.saleType || 'fixed';
       });
 
       document.querySelector(`input[name="cl-type"][value="${draft.type}"]`).checked = true;
@@ -4697,6 +4728,19 @@
     // ── Edit existing cart link ─────────────────────────────────────────────
     let _editingCartToken = null;
 
+    function clRestoreSale(tr, rowId, item) {
+      const saleInp = tr.querySelector(`[data-sale-for="${rowId}"]`);
+      const saleSel = tr.querySelector(`[data-sale-type-for="${rowId}"]`);
+      if (!saleInp || !saleSel) return;
+      if (item.regularPrice > item.price) {
+        const sale = item.sale || { amount: (item.regularPrice - item.price) / 100, type: 'fixed' };
+        saleInp.value = sale.amount;
+        saleSel.value = sale.type === 'percent' ? 'percent' : 'fixed';
+      } else {
+        saleInp.value = '';
+      }
+    }
+
     window._clLoadCartIntoForm = function(cart) {
       _editingCartToken = cart.token;
 
@@ -4706,6 +4750,8 @@
         if (!id) return;
         const cb = tr.querySelector('[data-id]');
         if (cb) cb.checked = false;
+        const saleInp = tr.querySelector(`[data-sale-for="${id}"]`);
+        if (saleInp) saleInp.value = '';
       });
 
       // Remove any existing custom rows (not saved rows)
@@ -4724,14 +4770,16 @@
           const taxCb   = tr.querySelector(`[data-taxable-for="${item.id}"]`);
           if (nameInp)  nameInp.value  = item.name || nameInp.value;
           if (qtyInp)   qtyInp.value   = item.quantity || 1;
-          if (priceInp) priceInp.value = item.price ? (item.price / 100).toFixed(2) : '';
+          const basePrice = item.regularPrice > item.price ? item.regularPrice : item.price;
+          if (priceInp) priceInp.value = basePrice ? (basePrice / 100).toFixed(2) : '';
           if (freeCb)   freeCb.checked = !!item.free;
           if (taxCb)    taxCb.checked  = !!item.taxable;
+          clRestoreSale(tr, item.id, item);
         } else {
           // Custom item — add a new row pre-checked
           customCounter++;
           const newId = 'custom-' + customCounter;
-          addRow(newId, item.name, item.price || 0, true);
+          addRow(newId, item.name, (item.regularPrice > item.price ? item.regularPrice : item.price) || 0, true);
           const newCb = tbody.querySelector(`[data-id="${newId}"]`);
           if (newCb) {
             newCb.checked = true;
@@ -4742,6 +4790,7 @@
             if (qtyInp)  qtyInp.value  = item.quantity || 1;
             if (freeCb)  freeCb.checked = !!item.free;
             if (taxCb)   taxCb.checked  = !!item.taxable;
+            clRestoreSale(newTr, newId, item);
           }
         }
       });
@@ -4802,6 +4851,13 @@
         const price = isNaN(rawPrice) ? 0 : Math.round(rawPrice * 100);
         const taxable = document.querySelector(`[data-taxable-for="${id}"]`).checked;
         const free    = document.querySelector(`[data-free-for="${id}"]`).checked;
+        const saleAmt  = parseFloat(document.querySelector(`[data-sale-for="${id}"]`)?.value) || 0;
+        const saleType = document.querySelector(`[data-sale-type-for="${id}"]`)?.value === 'percent' ? 'percent' : 'fixed';
+        const saleCents = free ? 0 : clSaleCents(price, saleAmt, saleType);
+        if (saleCents > 0) {
+          return { id, name, price: price - saleCents, regularPrice: price, sale: { amount: saleAmt, type: saleType },
+                   quantity: qty, taxable, free };
+        }
         return { id, name, price, quantity: qty, taxable, free };
       });
 
@@ -4893,6 +4949,16 @@
             freeSpan.textContent = ' FREE';
             priceTd.appendChild(origPriceSpan);
             priceTd.appendChild(freeSpan);
+          } else if (item.regularPrice > item.price) {
+            const was = document.createElement('span');
+            was.style.cssText = 'text-decoration:line-through;color:#888;';
+            was.textContent = '$' + (item.regularPrice / 100).toFixed(2);
+            const now = document.createElement('span');
+            now.textContent = ' $' + (item.price / 100).toFixed(2);
+            const off = document.createElement('div');
+            off.style.cssText = 'font-size:0.72rem;color:#6fcf97;';
+            off.textContent = 'Sale −$' + ((item.regularPrice - item.price) * item.quantity / 100).toFixed(2);
+            priceTd.append(was, now, off);
           } else {
             priceTd.textContent = item.price ? '$' + (item.price / 100).toFixed(2) : '—';
           }
@@ -5078,7 +5144,10 @@
     const preview = items.slice(0, 2).map(i => escCartLink(i.name || i.id)).join(', ');
     const moreCount = items.length > 2 ? items.length - 2 : 0;
     const allItemsHtml = items.map(i => {
-      const price = i.free ? 'FREE' : (i.price ? '$' + ((i.price * (i.quantity || 1)) / 100).toFixed(2) : '—');
+      let price = i.free ? 'FREE' : (i.price ? '$' + ((i.price * (i.quantity || 1)) / 100).toFixed(2) : '—');
+      if (!i.free && i.regularPrice > i.price) {
+        price += ' <span style="color:#6fcf97;font-size:0.72rem;">(sale −$' + (((i.regularPrice - i.price) * (i.quantity || 1)) / 100).toFixed(2) + ')</span>';
+      }
       return `<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;border-bottom:1px solid #2a2a2a;">
         <span>${escCartLink((i.quantity > 1 ? i.quantity + 'x ' : '') + (i.name || i.id))}</span>
         <span style="color:#d4a96a;white-space:nowrap;">${price}</span>

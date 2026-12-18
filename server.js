@@ -2650,6 +2650,14 @@ const HOLIDAY_RESERVATION_STOCK = {
   'hen-christmas-2027':        'hen-rooster-christmas-2027',
   'rooster-christmas-2027':    'hen-rooster-christmas-2027',
 };
+const HOLIDAY_RESERVATION_CATALOG = {
+  'turkey-thanksgiving-2027':  { name: 'Turkey — Thanksgiving 2027 Reservation ($100 Deposit)',         price: 10000 },
+  'turkey-christmas-2027':     { name: 'Turkey — Christmas 2027 Reservation ($100 Deposit)',            price: 10000 },
+  'hen-thanksgiving-2027':     { name: 'Mature Hen — Thanksgiving 2027 Reservation ($100 Deposit)',     price: 10000 },
+  'rooster-thanksgiving-2027': { name: 'Mature Rooster — Thanksgiving 2027 Reservation ($100 Deposit)', price: 10000 },
+  'hen-christmas-2027':        { name: 'Mature Hen — Christmas 2027 Reservation ($100 Deposit)',        price: 10000 },
+  'rooster-christmas-2027':    { name: 'Mature Rooster — Christmas 2027 Reservation ($100 Deposit)',    price: 10000 },
+};
 
 // =========================================
 // DELIVERY FEE CALCULATOR
@@ -2965,12 +2973,26 @@ app.post('/create-checkout-session', async (req, res) => {
       }
     }
 
-    // 2027 holiday reservations — never sell more birds than are left for that holiday
+    // 2027 holiday reservations — name, price and quantity are set/checked here,
+    // never trusted from the browser, and we never sell more birds than are left.
     if (Array.isArray(items)) {
+      const holidayInvIds = new Set(Object.values(HOLIDAY_RESERVATION_STOCK));
       const wanted = {};
       for (const i of items) {
         const invId = HOLIDAY_RESERVATION_STOCK[i.id];
-        if (invId) wanted[invId] = (wanted[invId] || 0) + (parseInt(i.quantity, 10) || 1);
+        const nameInvId = PRODUCT_MAP[i.name] || PRODUCT_MAP[i.description];
+        if (!invId && nameInvId && holidayInvIds.has(nameInvId)) {
+          return res.status(400).json({ error: 'Invalid reservation item.' });
+        }
+        if (!invId) continue;
+        const qty = Number(i.quantity);
+        if (!Number.isInteger(qty) || qty < 1 || qty > 25) {
+          return res.status(400).json({ error: 'Invalid reservation quantity.' });
+        }
+        i.quantity = qty;
+        i.name  = HOLIDAY_RESERVATION_CATALOG[i.id].name;
+        i.price = HOLIDAY_RESERVATION_CATALOG[i.id].price;
+        wanted[invId] = (wanted[invId] || 0) + qty;
       }
       for (const [invId, qty] of Object.entries(wanted)) {
         const product = await db.getProduct(invId);
@@ -3744,6 +3766,10 @@ const PRODUCT_MAP = {
 };
 
 async function deductStockForOrder(lineItems, orderId, orderDate = null) {
+  // Add up quantities per inventory id first — several line items can share one
+  // count (e.g. a hen and a rooster for the same holiday), and the per-order
+  // idempotency check below is keyed on (orderId, pid).
+  const qtyByPid = new Map();
   for (const item of lineItems) {
     // Variant items (e.g. "Real Cream Butter — 1/2 lb, Sea Salt") carry extra detail
     // after " — " — strip it so the base product still matches PRODUCT_MAP.
@@ -3752,9 +3778,11 @@ async function deductStockForOrder(lineItems, orderId, orderDate = null) {
     const pid = PRODUCT_MAP[desc] || PRODUCT_MAP[name]
              || PRODUCT_MAP[desc.split(' — ')[0]] || PRODUCT_MAP[name.split(' — ')[0]];
     if (!pid) continue;
+    qtyByPid.set(pid, (qtyByPid.get(pid) || 0) + (item.quantity || 1));
+  }
+  for (const [pid, qty] of qtyByPid) {
     // Skip if this order+product was already logged (prevents double-deduction on re-sync)
     if (await db.hasTransaction(orderId, pid)) continue;
-    const qty = item.quantity || 1;
     const result = await db.adjustStock(pid, -qty);
     const before = result ? result.before : null;
     const after  = result ? result.after  : null;

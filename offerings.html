@@ -315,51 +315,69 @@
         <article class="offering-card offering-card--featured-turkey" data-fade id="thanksgiving-turkey-section">
           <div class="offering-card__image-wrap" style="position:relative;">
             <div class="offering-card__placeholder" style="display:flex;align-items:center;justify-content:center;font-size:5rem;background:var(--color-green);min-height:180px;">🦃</div>
-            <div style="position:absolute;top:10px;left:10px;background:var(--color-rust);color:var(--color-cream);font-family:var(--font-sans);font-size:0.65rem;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;padding:5px 12px;border-radius:100px;">Limited — Reserve Now</div>
+            <div style="position:absolute;top:10px;left:10px;background:var(--color-rust);color:var(--color-cream);font-family:var(--font-sans);font-size:0.65rem;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;padding:5px 12px;border-radius:100px;">Now Reserving — Holidays 2027</div>
           </div>
           <div class="offering-card__body">
-            <p class="offering-card__category">Thanksgiving Special</p>
-            <h3 class="offering-card__name">Thanksgiving Turkey</h3>
+            <p class="offering-card__category">Thanksgiving &amp; Christmas 2027</p>
+            <h3 class="offering-card__name">Holiday Turkey</h3>
             <p class="offering-card__desc">
               Pasture-raised, moved daily, never caged. Heritage breed raised the right way —
-              no antibiotics, no shortcuts, ever. Reserve yours before they're gone.
+              no antibiotics, no shortcuts, ever. This year sold out, so reserve yours for
+              Thanksgiving or Christmas 2027 now.
             </p>
             <p class="offering-card__price" style="color:var(--color-rust);font-weight:700;">$12 / lb &nbsp;<span style="font-size:0.75rem;font-weight:400;color:var(--color-text-muted);">$100 deposit reserves yours</span></p>
             <p style="font-size:0.75rem;line-height:1.45;color:var(--color-text-muted);margin:0 0 14px;">Final price is $12/lb, based on your bird's weight. Your $100 deposit is credited toward the total.</p>
-            <div class="offering-card__actions">
-              <button class="offering-card__add" data-add-to-cart="thanksgiving-turkey" style="background:var(--color-rust);border-color:var(--color-rust);">Reserve My Turkey</button>
+            <p style="font-family:var(--font-sans);font-size:0.65rem;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:var(--color-text-muted);margin:0 0 6px;">Choose your holiday</p>
+            <div style="display:flex;gap:8px;margin:0 0 10px;" role="radiogroup" aria-label="Choose your holiday">
+              <label style="flex:1;display:flex;align-items:center;justify-content:center;gap:7px;padding:9px 10px;border:1.5px solid var(--color-cream-dark);border-radius:6px;background:var(--color-cream);cursor:pointer;font-family:var(--font-sans);font-size:0.85rem;font-weight:600;color:var(--color-green);" data-holiday-option="thanksgiving">
+                <input type="radio" name="turkey-card-holiday" value="thanksgiving" checked style="accent-color:var(--color-rust);" /> Thanksgiving
+              </label>
+              <label style="flex:1;display:flex;align-items:center;justify-content:center;gap:7px;padding:9px 10px;border:1.5px solid var(--color-cream-dark);border-radius:6px;background:var(--color-cream);cursor:pointer;font-family:var(--font-sans);font-size:0.85rem;font-weight:600;color:var(--color-green);" data-holiday-option="christmas">
+                <input type="radio" name="turkey-card-holiday" value="christmas" style="accent-color:var(--color-rust);" /> Christmas
+              </label>
             </div>
+            <div class="offering-card__actions">
+              <button class="offering-card__add" data-add-to-cart="holiday-turkey-2027" style="background:var(--color-rust);border-color:var(--color-rust);">Reserve My Turkey</button>
+            </div>
+            <p class="holiday-left" style="font-family:var(--font-sans);font-size:0.75rem;font-weight:600;color:var(--color-text-muted);margin:8px 0 0;text-align:center;"></p>
           </div>
         </article>
 
         <article class="offering-card offering-card--featured-turkey" data-fade id="thanksgiving-hen-section">
           <div class="offering-card__image-wrap" style="position:relative;">
             <img src="images/chicken.webp" alt="Pasture-raised mature hen" loading="lazy" />
-            <div style="position:absolute;top:10px;left:10px;background:var(--color-rust);color:var(--color-cream);font-family:var(--font-sans);font-size:0.65rem;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;padding:5px 12px;border-radius:100px;">Thanksgiving — Coming Soon</div>
+            <div style="position:absolute;top:10px;left:10px;background:var(--color-rust);color:var(--color-cream);font-family:var(--font-sans);font-size:0.65rem;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;padding:5px 12px;border-radius:100px;">Now Reserving — Holidays 2027</div>
           </div>
           <div class="offering-card__body">
-            <p class="offering-card__category">Thanksgiving Special</p>
+            <p class="offering-card__category">Thanksgiving &amp; Christmas 2027</p>
             <h3 class="offering-card__name">Pasture-Raised Mature Hens &amp; Roosters</h3>
             <p class="offering-card__desc">
               Mature, pasture-raised birds moved daily on open pasture. No antibiotics, no hormones,
-              no shortcuts. Rich, full flavor for your Thanksgiving table.
+              no shortcuts. Rich, full flavor for your holiday table.
             </p>
             <p class="offering-card__price" style="color:var(--color-rust);font-weight:700;">$10 / lb &nbsp;<span style="font-size:0.75rem;font-weight:400;color:var(--color-text-muted);">$100 deposit reserves yours</span></p>
             <p style="font-size:0.75rem;line-height:1.45;color:var(--color-text-muted);margin:0 0 10px;">Your bird is priced by final weight. We'll charge the difference after the $100 deposit once it's weighed.</p>
+            <p style="font-family:var(--font-sans);font-size:0.65rem;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:var(--color-text-muted);margin:0 0 6px;">Choose your holiday</p>
+            <div style="display:flex;gap:8px;margin:0 0 10px;" role="radiogroup" aria-label="Choose your holiday">
+              <label style="flex:1;display:flex;align-items:center;justify-content:center;gap:7px;padding:9px 10px;border:1.5px solid var(--color-cream-dark);border-radius:6px;background:var(--color-cream);cursor:pointer;font-family:var(--font-sans);font-size:0.85rem;font-weight:600;color:var(--color-green);" data-holiday-option="thanksgiving">
+                <input type="radio" name="hen-card-holiday" value="thanksgiving" checked style="accent-color:var(--color-rust);" /> Thanksgiving
+              </label>
+              <label style="flex:1;display:flex;align-items:center;justify-content:center;gap:7px;padding:9px 10px;border:1.5px solid var(--color-cream-dark);border-radius:6px;background:var(--color-cream);cursor:pointer;font-family:var(--font-sans);font-size:0.85rem;font-weight:600;color:var(--color-green);" data-holiday-option="christmas">
+                <input type="radio" name="hen-card-holiday" value="christmas" style="accent-color:var(--color-rust);" /> Christmas
+              </label>
+            </div>
             <div style="display:flex;gap:8px;margin:0 0 10px;" role="radiogroup" aria-label="Choose your bird">
               <label style="flex:1;display:flex;align-items:center;justify-content:center;gap:7px;padding:9px 10px;border:1.5px solid var(--color-cream-dark);border-radius:6px;background:var(--color-cream);cursor:pointer;font-family:var(--font-sans);font-size:0.85rem;font-weight:600;color:var(--color-green);">
-                <input type="radio" name="hen-card-bird" value="hen" checked disabled style="accent-color:var(--color-rust);" /> Hen
+                <input type="radio" name="hen-card-bird" value="hen" checked style="accent-color:var(--color-rust);" /> Hen
               </label>
               <label style="flex:1;display:flex;align-items:center;justify-content:center;gap:7px;padding:9px 10px;border:1.5px solid var(--color-cream-dark);border-radius:6px;background:var(--color-cream);cursor:pointer;font-family:var(--font-sans);font-size:0.85rem;font-weight:600;color:var(--color-green);">
-                <input type="radio" name="hen-card-bird" value="rooster" disabled style="accent-color:var(--color-rust);" /> Rooster
+                <input type="radio" name="hen-card-bird" value="rooster" style="accent-color:var(--color-rust);" /> Rooster
               </label>
             </div>
             <div class="offering-card__actions">
-              <button class="offering-card__add" data-add-to-cart="thanksgiving-hen-rooster" disabled aria-disabled="true" title="Coming soon" style="background:var(--color-rust);border-color:var(--color-rust);opacity:0.45;cursor:not-allowed;filter:grayscale(1);">Reserve with $100 Deposit</button>
+              <button class="offering-card__add" data-add-to-cart="holiday-hen-rooster-2027" style="background:var(--color-rust);border-color:var(--color-rust);">Reserve with $100 Deposit</button>
             </div>
-            <p style="font-family:var(--font-sans);font-size:0.75rem;font-weight:600;color:var(--color-text-muted);margin:8px 0 0;text-align:center;">Coming soon. Reservations aren't open yet.</p>
-            <div>
-            </div>
+            <p class="holiday-left" style="font-family:var(--font-sans);font-size:0.75rem;font-weight:600;color:var(--color-text-muted);margin:8px 0 0;text-align:center;"></p>
           </div>
         </article>
 
@@ -1351,24 +1369,45 @@
           wrap.appendChild(el);
         }
 
-        // Thanksgiving Turkey reservation — shares inventory with the reserve.html bundle
-        var turkey = byId['bundle-turkey'];
-        var turkeyCard = document.getElementById('thanksgiving-turkey-section');
-        if (turkey && turkeyCard) {
-          var turkeyBtn  = turkeyCard.querySelector('[data-add-to-cart="thanksgiving-turkey"]');
-          var turkeyWrap = turkeyCard.querySelector('.offering-card__image-wrap');
-          if (turkey.stock <= 0) {
-            addBanner(turkeyWrap, 'Sold Out', 'sold-out-banner');
-            if (turkeyBtn) {
-              turkeyBtn.disabled = true;
-              turkeyBtn.textContent = 'Sold Out';
-              turkeyBtn.style.opacity = '0.4';
-              turkeyBtn.style.cursor = 'not-allowed';
-            }
-          } else if (turkey.stock <= turkey.reorder_level) {
-            addBanner(turkeyWrap, 'Low Stock', 'low-stock-banner');
+        // 2027 holiday reservations — each holiday has its own count
+        function setupHoliday(cardId, radioName, stockIds) {
+          var card = document.getElementById(cardId);
+          if (!card) return;
+          var btn  = card.querySelector('.offering-card__add');
+          var note = card.querySelector('.holiday-left');
+          var wrap = card.querySelector('.offering-card__image-wrap');
+          var left = {};
+          var anyOpen = false;
+          Object.keys(stockIds).forEach(function(h) {
+            var p = byId[stockIds[h]];
+            left[h] = p ? Math.max(0, p.stock) : 0;
+            var opt = card.querySelector('[data-holiday-option="' + h + '"]');
+            var input = opt && opt.querySelector('input');
+            if (left[h] <= 0 && input) {
+              input.disabled = true; input.checked = false;
+              opt.style.opacity = '0.45'; opt.style.cursor = 'not-allowed';
+              opt.appendChild(document.createTextNode(' — Sold Out'));
+            } else { anyOpen = true; }
+          });
+          if (!anyOpen) {
+            addBanner(wrap, 'Sold Out', 'sold-out-banner');
+            if (btn) { btn.disabled = true; btn.textContent = 'Sold Out'; btn.style.opacity = '0.4'; btn.style.cursor = 'not-allowed'; }
+            return;
           }
+          var first = card.querySelector('input[name="' + radioName + '"]:not(:disabled)');
+          if (first && !card.querySelector('input[name="' + radioName + '"]:checked')) first.checked = true;
+          function showLeft() {
+            var sel = card.querySelector('input[name="' + radioName + '"]:checked');
+            var n = sel ? left[sel.value] : 0;
+            if (note) note.textContent = n > 0 && n <= 5 ? 'Only ' + n + ' left for ' + (sel.value === 'christmas' ? 'Christmas' : 'Thanksgiving') + '!' : '';
+          }
+          card.querySelectorAll('input[name="' + radioName + '"]').forEach(function(r) { r.addEventListener('change', showLeft); });
+          showLeft();
         }
+        setupHoliday('thanksgiving-turkey-section', 'turkey-card-holiday',
+          { thanksgiving: 'turkey-thanksgiving-2027', christmas: 'turkey-christmas-2027' });
+        setupHoliday('thanksgiving-hen-section', 'hen-card-holiday',
+          { thanksgiving: 'hen-rooster-thanksgiving-2027', christmas: 'hen-rooster-christmas-2027' });
 
       } catch (e) {
         // Silently fail — stock badges are non-critical

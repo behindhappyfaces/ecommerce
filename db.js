@@ -21,6 +21,11 @@ const SEED = [
   { id:'bundle-farm',         name:'Farm Bundle',                  category:'Reservations', stock:15, reorder_level:3,  unit:'bundle', price_cents:12500, cost_cents:0,    allow_preorder:0, active:1 },
   { id:'bundle-turkey',       name:'Thanksgiving Turkey Bundle',   category:'Reservations', stock:10, reorder_level:2,  unit:'bundle', price_cents:10000, cost_cents:0,    allow_preorder:0, active:1 },
   { id:'addon-turkey-smoke',  name:'Turkey Smoking Service (Good BBQ Lake Travis)', category:'Reservations', stock:10, reorder_level:2,  unit:'service', price_cents:7500, cost_cents:0,    allow_preorder:0, active:1 },
+  // 2027 holiday reservations — stock is per holiday; hens and roosters share one count
+  { id:'turkey-thanksgiving-2027',      name:'Turkey (Thanksgiving 2027)',           category:'Reservations', stock:25, reorder_level:5, unit:'bird', price_cents:10000, cost_cents:0, allow_preorder:0, active:1 },
+  { id:'turkey-christmas-2027',         name:'Turkey (Christmas 2027)',              category:'Reservations', stock:25, reorder_level:5, unit:'bird', price_cents:10000, cost_cents:0, allow_preorder:0, active:1 },
+  { id:'hen-rooster-thanksgiving-2027', name:'Hen / Rooster (Thanksgiving 2027)',    category:'Reservations', stock:8,  reorder_level:2, unit:'bird', price_cents:10000, cost_cents:0, allow_preorder:0, active:1 },
+  { id:'hen-rooster-christmas-2027',    name:'Hen / Rooster (Christmas 2027)',       category:'Reservations', stock:8,  reorder_level:2, unit:'bird', price_cents:10000, cost_cents:0, allow_preorder:0, active:1 },
   { id:'sampler-box',                  name:'Farm Sampler Box',             category:'Sampler',      stock:10, reorder_level:2,  unit:'box',    price_cents:14900, cost_cents:0,    allow_preorder:0, active:1 },
   { id:'thanksgiving-hen',             name:'Mature Hen (Thanksgiving)',     category:'Reservations', stock:10, reorder_level:2,  unit:'bird',   price_cents:10000, cost_cents:0,    allow_preorder:0, active:1 },
   { id:'thanksgiving-rooster',         name:'Mature Rooster (Thanksgiving)', category:'Reservations', stock:10, reorder_level:2,  unit:'bird',   price_cents:10000, cost_cents:0,    allow_preorder:0, active:1 },

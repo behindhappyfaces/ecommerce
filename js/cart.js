@@ -18,6 +18,12 @@ const PRODUCTS = {
   'addon-turkey-smoke':    { name: 'Smoking Service — Good BBQ Lake Travis', price: 7500, subPrice: null, image: null },
   'thanksgiving-hen':      { name: 'Mature Hen — Thanksgiving Reservation ($100 Deposit)',     price: 10000, subPrice: null, image: 'images/chicken.webp' },
   'thanksgiving-rooster':  { name: 'Mature Rooster — Thanksgiving Reservation ($100 Deposit)', price: 10000, subPrice: null, image: 'images/chicken.webp' },
+  'turkey-thanksgiving-2027':  { name: 'Turkey — Thanksgiving 2027 Reservation ($100 Deposit)',         price: 10000, subPrice: null, image: 'images/chicken.webp' },
+  'turkey-christmas-2027':     { name: 'Turkey — Christmas 2027 Reservation ($100 Deposit)',            price: 10000, subPrice: null, image: 'images/chicken.webp' },
+  'hen-thanksgiving-2027':     { name: 'Mature Hen — Thanksgiving 2027 Reservation ($100 Deposit)',     price: 10000, subPrice: null, image: 'images/chicken.webp' },
+  'rooster-thanksgiving-2027': { name: 'Mature Rooster — Thanksgiving 2027 Reservation ($100 Deposit)', price: 10000, subPrice: null, image: 'images/chicken.webp' },
+  'hen-christmas-2027':        { name: 'Mature Hen — Christmas 2027 Reservation ($100 Deposit)',        price: 10000, subPrice: null, image: 'images/chicken.webp' },
+  'rooster-christmas-2027':    { name: 'Mature Rooster — Christmas 2027 Reservation ($100 Deposit)',    price: 10000, subPrice: null, image: 'images/chicken.webp' },
   'addon-hen-smoke-request': { name: 'Hen & Rooster Smoking Service — Price TBD (we\'ll contact you)', price: 0, subPrice: null, image: null },
   'sampler-box':           { name: 'The Farm Sampler Box',  price: 14900, subPrice: null, image: null },
   'chicken-dinner-roll-bundle': { name: 'Chicken & Dinner Roll Bundle', price: 9900, subPrice: null, image: null },
@@ -4092,6 +4098,15 @@ document.addEventListener('DOMContentLoaded', () => {
         addItem(id);
         var smokeChk = document.getElementById('turkey-card-smoke');
         if (smokeChk && smokeChk.checked) addItem('addon-turkey-smoke');
+      }
+      else if (id === 'holiday-turkey-2027') {
+        var tHol = document.querySelector('input[name="turkey-card-holiday"]:checked');
+        if (tHol) addItem('turkey-' + tHol.value + '-2027');
+      }
+      else if (id === 'holiday-hen-rooster-2027') {
+        var hHol  = document.querySelector('input[name="hen-card-holiday"]:checked');
+        var hBird = document.querySelector('input[name="hen-card-bird"]:checked');
+        if (hHol) addItem((hBird && hBird.value === 'rooster' ? 'rooster-' : 'hen-') + hHol.value + '-2027');
       }
       else if (id === 'thanksgiving-hen-rooster') {
         var birdSel = document.querySelector('input[name="hen-card-bird"]:checked');

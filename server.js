@@ -2639,7 +2639,17 @@ function escHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-const TURKEY_ITEM_IDS = new Set(['thanksgiving-turkey']);
+const TURKEY_ITEM_IDS = new Set(['thanksgiving-turkey', 'turkey-thanksgiving-2027', 'turkey-christmas-2027']);
+
+// 2027 holiday reservations: cart item id → inventory id (hens & roosters share a count per holiday)
+const HOLIDAY_RESERVATION_STOCK = {
+  'turkey-thanksgiving-2027':  'turkey-thanksgiving-2027',
+  'turkey-christmas-2027':     'turkey-christmas-2027',
+  'hen-thanksgiving-2027':     'hen-rooster-thanksgiving-2027',
+  'rooster-thanksgiving-2027': 'hen-rooster-thanksgiving-2027',
+  'hen-christmas-2027':        'hen-rooster-christmas-2027',
+  'rooster-christmas-2027':    'hen-rooster-christmas-2027',
+};
 
 // =========================================
 // DELIVERY FEE CALCULATOR
@@ -2952,6 +2962,24 @@ app.post('/create-checkout-session', async (req, res) => {
       const link  = cart_link_token && carts[cart_link_token];
       if (!link || !link.adminCreated) {
         return res.status(400).json({ error: 'Thanksgiving hen & rooster reservations are coming soon and not open yet.' });
+      }
+    }
+
+    // 2027 holiday reservations — never sell more birds than are left for that holiday
+    if (Array.isArray(items)) {
+      const wanted = {};
+      for (const i of items) {
+        const invId = HOLIDAY_RESERVATION_STOCK[i.id];
+        if (invId) wanted[invId] = (wanted[invId] || 0) + (parseInt(i.quantity, 10) || 1);
+      }
+      for (const [invId, qty] of Object.entries(wanted)) {
+        const product = await db.getProduct(invId);
+        if (!product || product.stock < qty) {
+          const left = product ? Math.max(0, product.stock) : 0;
+          return res.status(400).json({ error: left
+            ? `Only ${left} left for ${product.name}. Please lower the quantity in your cart.`
+            : `Sorry — ${product ? product.name : 'that holiday reservation'} is sold out.` });
+        }
       }
     }
 
@@ -3707,6 +3735,12 @@ const PRODUCT_MAP = {
   'Farm Breakfast Bundle':          'breakfast-bundle',
   'Mature Hen — Thanksgiving Reservation ($100 Deposit)':     'thanksgiving-hen',
   'Mature Rooster — Thanksgiving Reservation ($100 Deposit)': 'thanksgiving-rooster',
+  'Turkey — Thanksgiving 2027 Reservation ($100 Deposit)':          'turkey-thanksgiving-2027',
+  'Turkey — Christmas 2027 Reservation ($100 Deposit)':             'turkey-christmas-2027',
+  'Mature Hen — Thanksgiving 2027 Reservation ($100 Deposit)':      'hen-rooster-thanksgiving-2027',
+  'Mature Rooster — Thanksgiving 2027 Reservation ($100 Deposit)':  'hen-rooster-thanksgiving-2027',
+  'Mature Hen — Christmas 2027 Reservation ($100 Deposit)':         'hen-rooster-christmas-2027',
+  'Mature Rooster — Christmas 2027 Reservation ($100 Deposit)':     'hen-rooster-christmas-2027',
 };
 
 async function deductStockForOrder(lineItems, orderId, orderDate = null) {

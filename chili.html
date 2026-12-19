@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Garlic Chili Crunch | Heart of Texas Organics</title>
+  <meta name="robots" content="noindex" />
+  <link rel="stylesheet" href="css/styles.css" />
+  <link rel="icon" type="image/png" href="images/logo.png" />
+  <script src="/js/analytics.js" defer></script>
+  <style>
+    body { background: var(--color-cream); margin: 0; }
+    .mk { max-width: 480px; margin: 0 auto; padding: 0 0 120px; font-family: var(--font-sans); color: var(--color-text); }
+    .mk-hero { position: relative; height: 230px; background: url('images/chili-crunch.jpg') center 45%/cover; }
+    .mk-hero::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(44,62,45,.85)); }
+    .mk-hero h1 { position: absolute; left: 20px; right: 20px; bottom: 14px; z-index: 1; margin: 0; color: #fff; font-family: var(--font-serif); font-size: 2rem; line-height: 1.1; }
+    .mk-hero .brand { position: absolute; top: 14px; left: 20px; z-index: 1; background: rgba(245,240,232,.92); color: var(--color-green); font-size: .72rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; padding: 5px 10px; border-radius: 999px; }
+    .mk-body { padding: 18px 20px 0; }
+    .mk-tag { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; }
+    .mk-tag span { font-size: .75rem; font-weight: 700; letter-spacing: .04em; padding: 4px 10px; border-radius: 999px; background: #fff; border: 1px solid var(--color-cream-dark); }
+    .mk-tag .nso { background: #e53935; color: #fff; border-color: #e53935; }
+    h2.mk-h { font-family: var(--font-serif); font-size: 1.15rem; color: var(--color-green); margin: 0 0 10px; }
+    .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+    .opt { position: relative; text-align: center; background: #fff; border: 2px solid var(--color-cream-dark); border-radius: 14px; padding: 16px 8px 14px; cursor: pointer; font: inherit; color: inherit; }
+    .opt b { display: block; font-size: 1.05rem; }
+    .opt .p { display: block; font-family: var(--font-serif); font-size: 1.9rem; color: var(--color-rust); margin-top: 4px; }
+    .opt .save { position: absolute; top: -10px; left: 50%; transform: translateX(-50%); white-space: nowrap; background: var(--color-green); color: #fff; font-size: .68rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 3px 9px; border-radius: 999px; }
+    .opt[aria-pressed="true"] { border-color: var(--color-rust); box-shadow: 0 0 0 3px rgba(139,74,47,.15); }
+    .more { display: flex; align-items: center; justify-content: space-between; background: #fff; border: 1px solid var(--color-cream-dark); border-radius: 12px; padding: 10px 14px; margin-bottom: 22px; }
+    .more span { font-size: .9rem; }
+    .step { display: flex; align-items: center; gap: 12px; }
+    .step button { width: 40px; height: 40px; border-radius: 50%; border: 2px solid var(--color-green); background: #fff; color: var(--color-green); font-size: 1.3rem; font-weight: 700; cursor: pointer; }
+    .step button:disabled { opacity: .3; cursor: default; }
+    .step output { min-width: 22px; text-align: center; font-weight: 700; font-size: 1.15rem; }
+    .wrap-list { display: grid; gap: 8px; margin-bottom: 22px; }
+    .wrap-row { display: flex; align-items: center; gap: 12px; background: #fff; border: 1px solid var(--color-cream-dark); border-radius: 12px; padding: 12px 14px; cursor: pointer; }
+    .wrap-row input { width: 22px; height: 22px; accent-color: var(--color-rust); flex: none; }
+    .wrap-row .w { flex: 1; font-size: .95rem; }
+    .wrap-row .w small { display: block; color: var(--color-text-muted); font-size: .78rem; }
+    .wrap-row .amt { font-weight: 700; color: var(--color-rust); }
+    .sum { background: #fff; border-radius: 12px; padding: 12px 14px; font-size: .92rem; }
+    .sum div { display: flex; justify-content: space-between; padding: 3px 0; }
+    .sum .tot { border-top: 1px solid var(--color-cream-dark); margin-top: 6px; padding-top: 8px; font-weight: 700; font-size: 1.05rem; }
+    .paybar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--color-green); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 18px rgba(0,0,0,.18); }
+    .paybar button { display: block; width: 100%; max-width: 448px; margin: 0 auto; border: 0; border-radius: 12px; background: var(--color-rust-light); color: #fff; font: inherit; font-size: 1.1rem; font-weight: 700; padding: 15px; cursor: pointer; }
+    .paybar button:disabled { opacity: .6; }
+    .paybar .note { text-align: center; color: rgba(255,255,255,.75); font-size: .72rem; margin-top: 6px; }
+    .err { color: #b3261e; font-size: .88rem; margin-top: 10px; min-height: 1em; }
+  </style>
+</head>
+<body>
+  <main class="mk">
+    <div class="mk-hero" role="img" aria-label="A jar of Garlic Chili Crunch with a spoonful of crunchy chili">
+      <span class="brand">Heart of Texas Organics</span>
+      <h1>Toasted Garlic<br>Chili Crunch</h1>
+    </div>
+    <div class="mk-body">
+      <div class="mk-tag"><span class="nso">NO SEED OIL</span><span>Organic coconut oil</span><span>Safe to cook with</span><span>8 oz jar</span></div>
+
+      <h2 class="mk-h">How many jars?</h2>
+      <div class="opts">
+        <button type="button" class="opt" data-qty="1" aria-pressed="false"><b>1 Jar</b><span class="p">$18</span></button>
+        <button type="button" class="opt" data-qty="2" aria-pressed="false"><span class="save">Save $4</span><b>2 Jars</b><span class="p">$32</span></button>
+      </div>
+      <div class="more">
+        <span>Need more? Every pair is $32</span>
+        <div class="step">
+          <button type="button" id="minus" aria-label="One less jar">−</button>
+          <output id="qty" aria-live="polite">1</output>
+          <button type="button" id="plus" aria-label="One more jar">+</button>
+        </div>
+      </div>
+
+      <h2 class="mk-h">🎁 Gift wrap? <span style="font-family:var(--font-sans);font-size:.85rem;color:var(--color-text-muted);font-weight:400">$1.50 per jar</span></h2>
+      <div class="wrap-list" id="wraps"></div>
+
+      <div class="sum" id="sum"></div>
+      <p class="err" id="err" role="alert"></p>
+    </div>
+  </main>
+
+  <div class="paybar">
+    <button type="button" id="pay">Pay $18.00</button>
+    <div class="note">Secure card payment by Stripe</div>
+  </div>
+
+  <script>
+    // Display math only: the server sets the real prices at checkout.
+    const JAR = 1800, PAIR = 3200, WRAP = 150, MAX = 10;
+    const fromUrl = parseInt(new URLSearchParams(location.search).get('qty'), 10);
+    let qty = (fromUrl >= 1 && fromUrl <= MAX) ? fromUrl : 1;
+    let wrapped = [];   // true/false per jar
+    const $ = id => document.getElementById(id);
+    const money = c => '$' + (c / 100).toFixed(2);
+    const jarsCents = n => Math.floor(n / 2) * PAIR + (n % 2) * JAR;
+
+    function render() {
+      wrapped = Array.from({ length: qty }, (_, i) => !!wrapped[i]);
+      document.querySelectorAll('.opt').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.qty === qty)));
+      $('qty').textContent = qty;
+      $('minus').disabled = qty <= 1;
+      $('plus').disabled = qty >= MAX;
+
+      $('wraps').innerHTML = wrapped.map((w, i) => `
+        <label class="wrap-row">
+          <input type="checkbox" data-i="${i}" ${w ? 'checked' : ''}>
+          <span class="w">Gift wrap jar ${i + 1}<small>${w ? 'Wrapped and ready to give' : 'Tap to add'}</small></span>
+          <span class="amt">+$1.50</span>
+        </label>`).join('');
+      $('wraps').querySelectorAll('input').forEach(cb => cb.addEventListener('change', () => { wrapped[+cb.dataset.i] = cb.checked; render(); }));
+
+      const nWrap = wrapped.filter(Boolean).length;
+      const jars = jarsCents(qty), wrapC = nWrap * WRAP, total = jars + wrapC;
+      const pairs = Math.floor(qty / 2), singles = qty % 2;
+      const jarLabel = [pairs ? `${pairs * 2} jars (2 for $32)` : '', singles ? `${singles} jar ($18)` : ''].filter(Boolean).join(' + ');
+      $('sum').innerHTML =
+        `<div><span>${jarLabel}</span><span>${money(jars)}</span></div>` +
+        (nWrap ? `<div><span>Gift wrap × ${nWrap}</span><span>${money(wrapC)}</span></div>` : '') +
+        `<div class="tot"><span>Total</span><span>${money(total)}</span></div>`;
+      $('pay').textContent = `Pay ${money(total)}`;
+    }
+
+    document.querySelectorAll('.opt').forEach(b => b.addEventListener('click', () => { qty = +b.dataset.qty; render(); }));
+    $('minus').addEventListener('click', () => { if (qty > 1) { qty--; render(); } });
+    $('plus').addEventListener('click', () => { if (qty < MAX) { qty++; render(); } });
+
+    $('pay').addEventListener('click', async () => {
+      const btn = $('pay'); const label = btn.textContent;
+      btn.disabled = true; btn.textContent = 'Opening secure checkout…'; $('err').textContent = '';
+      try {
+        const r = await fetch('/api/market-checkout', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ qty, wrap: wrapped.filter(Boolean).length }),
+        });
+        const d = await r.json();
+        if (!r.ok || !d.url) throw new Error(d.error || 'Could not start checkout.');
+        location.href = d.url;
+      } catch (e) {
+        $('err').textContent = e.message + ' Please try again, or pay at the booth.';
+        btn.disabled = false; btn.textContent = label;
+      }
+    });
+    render();
+  </script>
+</body>
+</html>

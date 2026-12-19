@@ -3306,6 +3306,63 @@ app.post('/create-checkout-session', async (req, res) => {
   }
 });
 
+// --- Market QR checkout (chili.html) — Garlic Chili Crunch sold in person at a
+// market booth. No pickup/delivery questions: the customer already has the jar.
+// Prices are set HERE, never trusted from the browser: $18 a jar, any pair $32,
+// optional gift wrap $1.50 per jar. Line items are named "Garlic Chili Crunch" so
+// the normal checkout.session.completed webhook records the order + lowers stock.
+const MARKET_JAR_CENTS  = 1800;
+const MARKET_PAIR_CENTS = 3200;
+const MARKET_WRAP_CENTS = 150;
+const MARKET_MAX_JARS   = 10;
+app.post('/api/market-checkout', express.json(), async (req, res) => {
+  try {
+    const qty  = Number(req.body?.qty);
+    const wrap = Number(req.body?.wrap || 0);
+    if (!Number.isInteger(qty) || qty < 1 || qty > MARKET_MAX_JARS) {
+      return res.status(400).json({ error: `Please choose 1 to ${MARKET_MAX_JARS} jars.` });
+    }
+    if (!Number.isInteger(wrap) || wrap < 0 || wrap > qty) {
+      return res.status(400).json({ error: 'Gift wrap can be added to up to one per jar.' });
+    }
+    const pairs = Math.floor(qty / 2), singles = qty % 2;
+    const lineItems = [];
+    if (pairs) lineItems.push({
+      price_data: { currency: 'usd', unit_amount: MARKET_PAIR_CENTS / 2,
+        product_data: { name: 'Garlic Chili Crunch', description: '2 for $32 market special' } },
+      quantity: pairs * 2,
+    });
+    if (singles) lineItems.push({
+      price_data: { currency: 'usd', unit_amount: MARKET_JAR_CENTS,
+        product_data: { name: 'Garlic Chili Crunch', description: '$18 per jar' } },
+      quantity: singles,
+    });
+    if (wrap) lineItems.push({
+      price_data: { currency: 'usd', unit_amount: MARKET_WRAP_CENTS,
+        product_data: { name: 'Gift Wrapping', description: '$1.50 per jar' } },
+      quantity: wrap,
+    });
+    const origin = `${req.protocol}://${req.get('host')}`;
+    const session = await stripe.checkout.sessions.create({
+      mode: 'payment',
+      payment_method_types: ['card'],
+      line_items: lineItems,
+      success_url: `${origin}/success.html?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url:  `${origin}/chili.html?qty=${qty}`,
+      metadata: {
+        delivery_method: 'pickup',
+        pickup_location: 'Market booth: handed over in person',
+        source: 'market-qr',
+        gift_wrap_jars: String(wrap),
+      },
+    });
+    res.json({ url: session.url });
+  } catch (err) {
+    console.error('[market-checkout]', err.message);
+    res.status(500).json({ error: 'Could not start checkout. Please try again.' });
+  }
+});
+
 app.post('/create-subscription-session', async (req, res) => {
   try {
     const { item, delivery_method, pickup_location } = req.body;

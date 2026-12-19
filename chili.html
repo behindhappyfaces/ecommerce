@@ -157,10 +157,11 @@
       try {
         const r = await fetch('/api/market-checkout', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ qty, wrap: wrapOdd ? 1 : 0, firstName, lastName, email, phone }),
+          body: JSON.stringify({ qty, wrap: wrapOdd ? 1 : 0, firstName, lastName, email, phone, leadKey: sessionStorage.getItem('mk-lead-key') || '' }),
         });
         const d = await r.json();
         if (!r.ok || !d.url) throw new Error(d.error || 'Could not start checkout.');
+        if (d.leadKey) sessionStorage.setItem('mk-lead-key', d.leadKey);
         location.href = d.url;
       } catch (e) {
         $('err').textContent = e.message + ' Please try again.';

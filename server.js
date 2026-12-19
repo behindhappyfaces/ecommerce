@@ -1076,7 +1076,9 @@ app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res)
               if (session.metadata.customer_phone) await saveOrderDB(piId, { customerPhone: session.metadata.customer_phone, source: 'market-qr' });
               const mLeadId = parseInt(session.metadata.lead_id, 10);
               const mLead = mLeadId ? await db.getLead(mLeadId) : null;
-              if (mLead) await db.updateLead(mLeadId, { data: { ...(mLead.data || {}), status: 'PAID', paidAt: new Date().toISOString(), amountPaid: session.amount_total } });
+              if (mLead && mLead.type === 'market' && (mLead.data?.sessionIds || []).includes(session.id)) {
+                await db.updateLead(mLeadId, { data: { ...(mLead.data || {}), status: 'PAID', paidAt: new Date().toISOString(), amountPaid: session.amount_total, paidSessionId: session.id } });
+              }
             } catch (e) { console.error('[market-checkout] mark lead paid failed:', e.message); }
           }
           const _invId = session.metadata?.inventory_id;
@@ -3457,19 +3459,27 @@ app.post('/api/market-checkout', express.json(), async (req, res) => {
     });
     // Save the customer BEFORE sending them to pay, so anyone who bails at the
     // payment screen is still on file (Customer Leads → Market, "Unpaid").
-    // Re-tapping Pay within 3 hours updates the same lead instead of duplicating it.
+    // Re-tapping Pay (same phone/browser) updates the same lead instead of duplicating
+    // it — only when the browser presents the private leadKey this server issued for it,
+    // never just a matching email (so nobody can overwrite someone else's lead).
     const totalCents = lineItems.reduce((s, li) => s + li.price_data.unit_amount * li.quantity, 0);
     const order = `${qty} jar${qty === 1 ? '' : 's'} Garlic Chili Crunch${pairs ? ` (${pairs * 2} gift wrapped)` : ''}${wrap ? ' + gift wrap on 1 single jar' : ''}`;
     const leadData = { fullName: name, firstName, lastName, email, phone, qty, wrap, order, totalCents,
                        status: 'Awaiting payment', where: 'Market booth (QR code)', startedAt: new Date().toISOString() };
-    let leadId = null;
+    let leadId = null, lead = null;
+    const clientKey = String(req.body?.leadKey || '');
     try {
-      const recent = (await db.getLeads('market')).find(l =>
-        l.data && l.data.status !== 'PAID' && String(l.data.email).toLowerCase() === email.toLowerCase() &&
-        Date.now() - new Date(l.created_at).getTime() < 3 * 60 * 60 * 1000);
-      if (recent) { await db.updateLead(recent.id, { data: { ...recent.data, ...leadData } }); leadId = recent.id; }
-      else        { leadId = (await db.createLead('market', leadData)).id; }
-    } catch (e) { console.error('[market-checkout] lead save failed:', e.message); }
+      if (/^[a-f0-9]{32}$/.test(clientKey)) {
+        lead = (await db.getLeads('market')).find(l => l.data && l.data.leadKey === clientKey && l.data.status !== 'PAID') || null;
+      }
+      if (lead) {
+        lead = { ...lead, data: { ...lead.data, ...leadData } };
+        await db.updateLead(lead.id, { data: lead.data });
+      } else {
+        lead = await db.createLead('market', { ...leadData, leadKey: crypto.randomBytes(16).toString('hex'), sessionIds: [] });
+      }
+      leadId = lead.id;
+    } catch (e) { console.error('[market-checkout] lead save failed:', e.message); lead = null; }
 
     const origin = `${req.protocol}://${req.get('host')}`;
     const session = await stripe.checkout.sessions.create({
@@ -3489,7 +3499,13 @@ app.post('/api/market-checkout', express.json(), async (req, res) => {
         gift_wrap_jars: String(pairs * 2 + wrap),
       },
     });
-    res.json({ url: session.url });
+    // Remember which checkout(s) this lead started — the webhook only marks the lead
+    // PAID when the paid session is one of these.
+    if (lead) {
+      await db.updateLead(lead.id, { data: { ...lead.data, sessionIds: [...(lead.data.sessionIds || []), session.id].slice(-10) } })
+        .catch(e => console.error('[market-checkout] session link failed:', e.message));
+    }
+    res.json({ url: session.url, leadKey: lead ? lead.data.leadKey : null });
   } catch (err) {
     console.error('[market-checkout]', err.message);
     res.status(500).json({ error: 'Could not start checkout. Please try again.' });

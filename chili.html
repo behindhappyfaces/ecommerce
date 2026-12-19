@@ -78,10 +78,14 @@
       <h2 class="mk-h">🎁 Gift wrap? <span style="font-family:var(--font-sans);font-size:.85rem;color:var(--color-text-muted);font-weight:400">included with every pair · $1.50 for a single jar</span></h2>
       <div class="wrap-list" id="wraps"></div>
 
-      <h2 class="mk-h">Where should we send your receipt?</h2>
+      <h2 class="mk-h">Your info <span style="font-family:var(--font-sans);font-size:.85rem;color:var(--color-text-muted);font-weight:400">for your emailed receipt</span></h2>
       <div class="who">
-        <label>Your name<input id="cust-name" type="text" autocomplete="name" placeholder="First and last name" required></label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <label>First name<input id="cust-first" type="text" autocomplete="given-name" required></label>
+          <label>Last name<input id="cust-last" type="text" autocomplete="family-name" required></label>
+        </div>
         <label>Email<input id="cust-email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" required></label>
+        <label>Phone<input id="cust-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(512) 555-0123" required></label>
       </div>
 
       <div class="sum" id="sum"></div>
@@ -142,15 +146,18 @@
     $('plus').addEventListener('click', () => { if (qty < MAX) { qty++; render(); } });
 
     $('pay').addEventListener('click', async () => {
-      const name = $('cust-name').value.trim(), email = $('cust-email').value.trim();
-      if (!name) { $('err').textContent = 'Please enter your name.'; $('cust-name').focus(); return; }
+      const firstName = $('cust-first').value.trim(), lastName = $('cust-last').value.trim();
+      const email = $('cust-email').value.trim(), phone = $('cust-phone').value.trim();
+      if (!firstName) { $('err').textContent = 'Please enter your first name.'; $('cust-first').focus(); return; }
+      if (!lastName)  { $('err').textContent = 'Please enter your last name.';  $('cust-last').focus();  return; }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $('err').textContent = 'Please enter a valid email so we can send your receipt.'; $('cust-email').focus(); return; }
+      if (phone.replace(/\D/g, '').length < 10) { $('err').textContent = 'Please enter your phone number.'; $('cust-phone').focus(); return; }
       const btn = $('pay'); const label = btn.textContent;
       btn.disabled = true; btn.textContent = 'Opening secure checkout…'; $('err').textContent = '';
       try {
         const r = await fetch('/api/market-checkout', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ qty, wrap: wrapOdd ? 1 : 0, name, email }),
+          body: JSON.stringify({ qty, wrap: wrapOdd ? 1 : 0, firstName, lastName, email, phone }),
         });
         const d = await r.json();
         if (!r.ok || !d.url) throw new Error(d.error || 'Could not start checkout.');

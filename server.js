@@ -1071,6 +1071,14 @@ app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res)
             freeGiftEligible: freeGiftEligible,
             customerNotes: customerNotes || '',
           });
+          if (session.metadata?.source === 'market-qr') {
+            try {
+              if (session.metadata.customer_phone) await saveOrderDB(piId, { customerPhone: session.metadata.customer_phone, source: 'market-qr' });
+              const mLeadId = parseInt(session.metadata.lead_id, 10);
+              const mLead = mLeadId ? await db.getLead(mLeadId) : null;
+              if (mLead) await db.updateLead(mLeadId, { data: { ...(mLead.data || {}), status: 'PAID', paidAt: new Date().toISOString(), amountPaid: session.amount_total } });
+            } catch (e) { console.error('[market-checkout] mark lead paid failed:', e.message); }
+          }
           const _invId = session.metadata?.inventory_id;
           if (_invId) {
             const _r = await db.adjustStock(_invId, -1);
@@ -3413,12 +3421,16 @@ app.post('/api/market-checkout', express.json(), async (req, res) => {
   try {
     const qty  = Number(req.body?.qty);
     const wrap = Number(req.body?.wrap || 0);
-    const name  = String(req.body?.name  || '').trim().slice(0, 120);
-    const email = String(req.body?.email || '').trim().slice(0, 200);
-    if (!name) return res.status(400).json({ error: 'Please enter your name.' });
+    const firstName = String(req.body?.firstName || '').trim().slice(0, 60);
+    const lastName  = String(req.body?.lastName  || '').trim().slice(0, 60);
+    const email     = String(req.body?.email     || '').trim().slice(0, 200);
+    const phone     = String(req.body?.phone     || '').trim().slice(0, 40);
+    const name      = `${firstName} ${lastName}`.trim();
+    if (!firstName || !lastName) return res.status(400).json({ error: 'Please enter your first and last name.' });
     if (!/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(email)) {
       return res.status(400).json({ error: 'Please enter a valid email for your receipt.' });
     }
+    if (phone.replace(/\D/g, '').length < 10) return res.status(400).json({ error: 'Please enter a valid phone number.' });
     if (!Number.isInteger(qty) || qty < 1 || qty > MARKET_MAX_JARS) {
       return res.status(400).json({ error: `Please choose 1 to ${MARKET_MAX_JARS} jars.` });
     }
@@ -3443,6 +3455,22 @@ app.post('/api/market-checkout', express.json(), async (req, res) => {
         product_data: { name: 'Gift Wrapping', description: '$1.50 per jar' } },
       quantity: wrap,
     });
+    // Save the customer BEFORE sending them to pay, so anyone who bails at the
+    // payment screen is still on file (Customer Leads → Market, "Unpaid").
+    // Re-tapping Pay within 3 hours updates the same lead instead of duplicating it.
+    const totalCents = lineItems.reduce((s, li) => s + li.price_data.unit_amount * li.quantity, 0);
+    const order = `${qty} jar${qty === 1 ? '' : 's'} Garlic Chili Crunch${pairs ? ` (${pairs * 2} gift wrapped)` : ''}${wrap ? ' + gift wrap on 1 single jar' : ''}`;
+    const leadData = { fullName: name, firstName, lastName, email, phone, qty, wrap, order, totalCents,
+                       status: 'Awaiting payment', where: 'Market booth (QR code)', startedAt: new Date().toISOString() };
+    let leadId = null;
+    try {
+      const recent = (await db.getLeads('market')).find(l =>
+        l.data && l.data.status !== 'PAID' && String(l.data.email).toLowerCase() === email.toLowerCase() &&
+        Date.now() - new Date(l.created_at).getTime() < 3 * 60 * 60 * 1000);
+      if (recent) { await db.updateLead(recent.id, { data: { ...recent.data, ...leadData } }); leadId = recent.id; }
+      else        { leadId = (await db.createLead('market', leadData)).id; }
+    } catch (e) { console.error('[market-checkout] lead save failed:', e.message); }
+
     const origin = `${req.protocol}://${req.get('host')}`;
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
@@ -3453,6 +3481,8 @@ app.post('/api/market-checkout', express.json(), async (req, res) => {
       customer_email: email,
       metadata: {
         customer_name: name,
+        customer_phone: phone,
+        ...(leadId ? { lead_id: String(leadId) } : {}),
         delivery_method: 'pickup',
         pickup_location: 'Market booth: handed over in person',
         source: 'market-qr',

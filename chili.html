@@ -60,10 +60,10 @@
       <h2 class="mk-h">How many jars?</h2>
       <div class="opts">
         <button type="button" class="opt" data-qty="1" aria-pressed="false"><b>1 Jar</b><span class="p">$18</span></button>
-        <button type="button" class="opt" data-qty="2" aria-pressed="false"><span class="save">Save $4</span><b>2 Jars</b><span class="p">$32</span></button>
+        <button type="button" class="opt" data-qty="2" aria-pressed="false"><span class="save">🎁 Gift wrapped</span><b>2 Jars</b><span class="p">$35</span></button>
       </div>
       <div class="more">
-        <span>Need more? Every pair is $32</span>
+        <span>Need more? Every pair is $35, gift wrapped</span>
         <div class="step">
           <button type="button" id="minus" aria-label="One less jar">−</button>
           <output id="qty" aria-live="polite">1</output>
@@ -71,7 +71,7 @@
         </div>
       </div>
 
-      <h2 class="mk-h">🎁 Gift wrap? <span style="font-family:var(--font-sans);font-size:.85rem;color:var(--color-text-muted);font-weight:400">$1.50 per jar</span></h2>
+      <h2 class="mk-h">🎁 Gift wrap? <span style="font-family:var(--font-sans);font-size:.85rem;color:var(--color-text-muted);font-weight:400">included with every pair · $1.50 for a single jar</span></h2>
       <div class="wrap-list" id="wraps"></div>
 
       <div class="sum" id="sum"></div>
@@ -86,36 +86,43 @@
 
   <script>
     // Display math only: the server sets the real prices at checkout.
-    const JAR = 1800, PAIR = 3200, WRAP = 150, MAX = 10;
+    const JAR = 1800, PAIR = 3500, WRAP = 150, MAX = 10;   // a pair includes gift wrap
     const fromUrl = parseInt(new URLSearchParams(location.search).get('qty'), 10);
     let qty = (fromUrl >= 1 && fromUrl <= MAX) ? fromUrl : 1;
-    let wrapped = [];   // true/false per jar
+    let wrapOdd = false;   // paid wrap for the odd (unpaired) jar
     const $ = id => document.getElementById(id);
     const money = c => '$' + (c / 100).toFixed(2);
     const jarsCents = n => Math.floor(n / 2) * PAIR + (n % 2) * JAR;
 
     function render() {
-      wrapped = Array.from({ length: qty }, (_, i) => !!wrapped[i]);
       document.querySelectorAll('.opt').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.qty === qty)));
       $('qty').textContent = qty;
       $('minus').disabled = qty <= 1;
       $('plus').disabled = qty >= MAX;
 
-      $('wraps').innerHTML = wrapped.map((w, i) => `
-        <label class="wrap-row">
-          <input type="checkbox" data-i="${i}" ${w ? 'checked' : ''}>
-          <span class="w">Gift wrap jar ${i + 1}<small>${w ? 'Wrapped and ready to give' : 'Tap to add'}</small></span>
-          <span class="amt">+$1.50</span>
-        </label>`).join('');
-      $('wraps').querySelectorAll('input').forEach(cb => cb.addEventListener('change', () => { wrapped[+cb.dataset.i] = cb.checked; render(); }));
-
-      const nWrap = wrapped.filter(Boolean).length;
-      const jars = jarsCents(qty), wrapC = nWrap * WRAP, total = jars + wrapC;
       const pairs = Math.floor(qty / 2), singles = qty % 2;
-      const jarLabel = [pairs ? `${pairs * 2} jars (2 for $32)` : '', singles ? `${singles} jar ($18)` : ''].filter(Boolean).join(' + ');
+      if (!singles) wrapOdd = false;
+      let rows = '';
+      for (let i = 0; i < pairs * 2; i++) rows += `
+        <label class="wrap-row" style="cursor:default">
+          <span aria-hidden="true" style="width:22px;height:22px;border-radius:5px;background:var(--color-green);color:#fff;display:grid;place-items:center;font-size:14px;font-weight:700;flex:none">✓</span>
+          <span class="w">Gift wrap jar ${i + 1}<small>Included with your pair</small></span>
+          <span class="amt" style="color:var(--color-green)">Included</span>
+        </label>`;
+      if (singles) rows += `
+        <label class="wrap-row">
+          <input type="checkbox" id="wrap-odd" ${wrapOdd ? 'checked' : ''}>
+          <span class="w">Gift wrap jar ${qty}<small>${wrapOdd ? 'Wrapped and ready to give' : 'Tap to add'}</small></span>
+          <span class="amt">+$1.50</span>
+        </label>`;
+      $('wraps').innerHTML = rows;
+      const odd = $('wrap-odd'); if (odd) odd.addEventListener('change', () => { wrapOdd = odd.checked; render(); });
+
+      const jars = jarsCents(qty), wrapC = wrapOdd ? WRAP : 0, total = jars + wrapC;
+      const jarLabel = [pairs ? `${pairs * 2} jars, gift wrapped (2 for $35)` : '', singles ? `1 jar ($18)` : ''].filter(Boolean).join(' + ');
       $('sum').innerHTML =
         `<div><span>${jarLabel}</span><span>${money(jars)}</span></div>` +
-        (nWrap ? `<div><span>Gift wrap × ${nWrap}</span><span>${money(wrapC)}</span></div>` : '') +
+        (wrapOdd ? `<div><span>Gift wrap × 1</span><span>${money(wrapC)}</span></div>` : '') +
         `<div class="tot"><span>Total</span><span>${money(total)}</span></div>`;
       $('pay').textContent = `Pay ${money(total)}`;
     }
@@ -130,13 +137,13 @@
       try {
         const r = await fetch('/api/market-checkout', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ qty, wrap: wrapped.filter(Boolean).length }),
+          body: JSON.stringify({ qty, wrap: wrapOdd ? 1 : 0 }),
         });
         const d = await r.json();
         if (!r.ok || !d.url) throw new Error(d.error || 'Could not start checkout.');
         location.href = d.url;
       } catch (e) {
-        $('err').textContent = e.message + ' Please try again, or pay at the booth.';
+        $('err').textContent = e.message + ' Please try again.';
         btn.disabled = false; btn.textContent = label;
       }
     });

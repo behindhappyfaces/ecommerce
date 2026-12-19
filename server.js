@@ -3308,11 +3308,11 @@ app.post('/create-checkout-session', async (req, res) => {
 
 // --- Market QR checkout (chili.html) — Garlic Chili Crunch sold in person at a
 // market booth. No pickup/delivery questions: the customer already has the jar.
-// Prices are set HERE, never trusted from the browser: $18 a jar, any pair $32,
-// optional gift wrap $1.50 per jar. Line items are named "Garlic Chili Crunch" so
+// Prices are set HERE, never trusted from the browser: $18 a jar; any pair is
+// $35 WITH gift wrapping included; an odd single jar can add wrap for $1.50. Line items are named "Garlic Chili Crunch" so
 // the normal checkout.session.completed webhook records the order + lowers stock.
 const MARKET_JAR_CENTS  = 1800;
-const MARKET_PAIR_CENTS = 3200;
+const MARKET_PAIR_CENTS = 3500;   // 2 jars, gift wrapped
 const MARKET_WRAP_CENTS = 150;
 const MARKET_MAX_JARS   = 10;
 app.post('/api/market-checkout', express.json(), async (req, res) => {
@@ -3322,14 +3322,15 @@ app.post('/api/market-checkout', express.json(), async (req, res) => {
     if (!Number.isInteger(qty) || qty < 1 || qty > MARKET_MAX_JARS) {
       return res.status(400).json({ error: `Please choose 1 to ${MARKET_MAX_JARS} jars.` });
     }
-    if (!Number.isInteger(wrap) || wrap < 0 || wrap > qty) {
-      return res.status(400).json({ error: 'Gift wrap can be added to up to one per jar.' });
-    }
     const pairs = Math.floor(qty / 2), singles = qty % 2;
+    // Paired jars already include wrapping — paid wrap only applies to the odd jar
+    if (!Number.isInteger(wrap) || wrap < 0 || wrap > singles) {
+      return res.status(400).json({ error: 'Gift wrap is already included with every pair of jars.' });
+    }
     const lineItems = [];
     if (pairs) lineItems.push({
       price_data: { currency: 'usd', unit_amount: MARKET_PAIR_CENTS / 2,
-        product_data: { name: 'Garlic Chili Crunch', description: '2 for $32 market special' } },
+        product_data: { name: 'Garlic Chili Crunch', description: '2 for $35, gift wrapping included' } },
       quantity: pairs * 2,
     });
     if (singles) lineItems.push({
@@ -3353,7 +3354,7 @@ app.post('/api/market-checkout', express.json(), async (req, res) => {
         delivery_method: 'pickup',
         pickup_location: 'Market booth: handed over in person',
         source: 'market-qr',
-        gift_wrap_jars: String(wrap),
+        gift_wrap_jars: String(pairs * 2 + wrap),
       },
     });
     res.json({ url: session.url });

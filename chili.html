@@ -45,6 +45,10 @@
     .paybar button { display: block; width: 100%; max-width: 448px; margin: 0 auto; border: 0; border-radius: 12px; background: var(--color-rust-light); color: #fff; font: inherit; font-size: 1.1rem; font-weight: 700; padding: 15px; cursor: pointer; }
     .paybar button:disabled { opacity: .6; }
     .paybar .note { text-align: center; color: rgba(255,255,255,.75); font-size: .72rem; margin-top: 6px; }
+    .who { display: grid; gap: 10px; margin-bottom: 18px; }
+    .who label { display: block; font-size: .82rem; font-weight: 600; color: var(--color-text-muted); }
+    .who input { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 13px 14px; border: 1px solid var(--color-cream-dark); border-radius: 12px; background: #fff; font: inherit; font-size: 1rem; color: var(--color-text); }
+    .who input:focus { outline: 2px solid var(--color-rust-light); border-color: transparent; }
     .err { color: #b3261e; font-size: .88rem; margin-top: 10px; min-height: 1em; }
   </style>
 </head>
@@ -73,6 +77,12 @@
 
       <h2 class="mk-h">🎁 Gift wrap? <span style="font-family:var(--font-sans);font-size:.85rem;color:var(--color-text-muted);font-weight:400">included with every pair · $1.50 for a single jar</span></h2>
       <div class="wrap-list" id="wraps"></div>
+
+      <h2 class="mk-h">Where should we send your receipt?</h2>
+      <div class="who">
+        <label>Your name<input id="cust-name" type="text" autocomplete="name" placeholder="First and last name" required></label>
+        <label>Email<input id="cust-email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" required></label>
+      </div>
 
       <div class="sum" id="sum"></div>
       <p class="err" id="err" role="alert"></p>
@@ -132,12 +142,15 @@
     $('plus').addEventListener('click', () => { if (qty < MAX) { qty++; render(); } });
 
     $('pay').addEventListener('click', async () => {
+      const name = $('cust-name').value.trim(), email = $('cust-email').value.trim();
+      if (!name) { $('err').textContent = 'Please enter your name.'; $('cust-name').focus(); return; }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $('err').textContent = 'Please enter a valid email so we can send your receipt.'; $('cust-email').focus(); return; }
       const btn = $('pay'); const label = btn.textContent;
       btn.disabled = true; btn.textContent = 'Opening secure checkout…'; $('err').textContent = '';
       try {
         const r = await fetch('/api/market-checkout', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ qty, wrap: wrapOdd ? 1 : 0 }),
+          body: JSON.stringify({ qty, wrap: wrapOdd ? 1 : 0, name, email }),
         });
         const d = await r.json();
         if (!r.ok || !d.url) throw new Error(d.error || 'Could not start checkout.');

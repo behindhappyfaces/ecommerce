@@ -758,7 +758,7 @@ app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res)
         const piId   = session.payment_intent || ('sess_' + session.id);
 
         const customerEmail  = session.customer_details?.email;
-        const customerName   = session.customer_details?.name || 'Valued Customer';
+        const customerName   = session.metadata?.customer_name || session.customer_details?.name || 'Valued Customer';
         const deliveryMethod = session.metadata?.delivery_method || 'ship';
         const shippingAddr   = session.shipping_details?.address;
         const siteUrl        = process.env.SITE_URL || 'https://www.heartoftexasorganics.com';
@@ -1124,16 +1124,24 @@ app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res)
             } catch (pdfErr) {
               console.error('PDF generation error:', pdfErr.message);
             }
-            await sendEmailTo(customerEmail,
-              'Your Heart of Texas Organics Order is Confirmed 🌾',
-              orderConfirmEmail(null),
-              pdfAttachments
-            );
+            if (session.metadata?.source === 'market-qr') {
+              await sendEmailTo(customerEmail,
+                'Thank you for your purchase! Your Heart of Texas Organics receipt 🌶️',
+                marketThankYouEmail({ name: customerName, items: productItems, totalCents: session.amount_total, siteUrl, sessionId: session.id }),
+                pdfAttachments
+              );
+            } else {
+              await sendEmailTo(customerEmail,
+                'Your Heart of Texas Organics Order is Confirmed 🌾',
+                orderConfirmEmail(null),
+                pdfAttachments
+              );
+            }
           }
 
           // Admin notification
           await sendEmail(
-            `✅ New Order ${total} Ready to Ship${isGift ? ' 🎁 GIFT' : ''}${freeGiftEligible ? ' 🎁 FREE GIFT' : ''}`,
+            `✅ New Order ${total}${session.metadata?.source === 'market-qr' ? ' · Market QR (handed over at booth)' : ' Ready to Ship'}${isGift ? ' 🎁 GIFT' : ''}${freeGiftEligible ? ' 🎁 FREE GIFT' : ''}`,
             `<h2 style="color:#2C3E2D;">New Order Payment Cleared</h2>
              <p><strong>Date:</strong> ${date}</p>
              <p><strong>Total:</strong> ${total}</p>
@@ -3306,6 +3314,43 @@ app.post('/create-checkout-session', async (req, res) => {
   }
 });
 
+// Thank-you + receipt email for market QR purchases (no pickup/delivery details —
+// the customer walked away with their jars).
+function marketThankYouEmail({ name, items, totalCents, siteUrl, sessionId }) {
+  const first = escHtml(String(name || '').trim().split(/\s+/)[0] || 'friend');
+  const rows = (items || []).map(li => `
+    <tr>
+      <td style="padding:10px 16px;border-bottom:1px solid #eee;color:#2A2A2A;">${escHtml(li.description || '')}</td>
+      <td style="padding:10px 16px;border-bottom:1px solid #eee;color:#666;text-align:center;">× ${li.quantity || 1}</td>
+      <td style="padding:10px 16px;border-bottom:1px solid #eee;color:#2A2A2A;text-align:right;">$${((li.amount_total || 0) / 100).toFixed(2)}</td>
+    </tr>`).join('');
+  const ref = escHtml(String(sessionId || '').slice(-8).toUpperCase());
+  return `<div style="font-family:Georgia,serif;max-width:600px;margin:0 auto;padding:36px 28px;background:#F5F0E8;">
+    <img src="${siteUrl}/images/logo.png" alt="Heart of Texas Organics" style="height:56px;margin-bottom:22px;" />
+    <h2 style="color:#2C3E2D;font-size:1.6rem;margin:0 0 14px;">Thank you, ${first}! 🌶️</h2>
+    <p style="color:#3d3d3d;line-height:1.8;margin:0 0 22px;">
+      We're so glad you stopped by our booth and took home some Toasted Garlic Chili Crunch.
+      It's made with organic raw cold-pressed coconut oil and no seed oil, so spoon it on everything.
+      <br><br><strong>Quick tip:</strong> coconut oil firms up when it's cool. Keep it someplace warm and it loosens right back up.
+    </p>
+    <div style="background:#fff;border-radius:6px;overflow:hidden;margin-bottom:22px;">
+      <div style="background:#2C3E2D;padding:12px 16px;">
+        <p style="color:#F5F0E8;font-family:sans-serif;font-size:0.75rem;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;margin:0;">Your Receipt${ref ? ' · #' + ref : ''}</p>
+      </div>
+      <table style="width:100%;border-collapse:collapse;font-family:sans-serif;font-size:0.92rem;">${rows}
+        <tr><td colspan="2" style="padding:12px 16px;font-weight:700;color:#2C3E2D;">Total paid</td>
+            <td style="padding:12px 16px;font-weight:700;color:#8B4A2F;text-align:right;">$${((totalCents || 0) / 100).toFixed(2)}</td></tr>
+      </table>
+    </div>
+    <p style="color:#3d3d3d;line-height:1.8;margin:0 0 24px;">A PDF copy of your receipt is attached. Come see what else is growing on the farm:</p>
+    <p style="text-align:center;margin:0 0 28px;">
+      <a href="${siteUrl}" style="display:inline-block;background:#8B4A2F;color:#fff;text-decoration:none;font-family:sans-serif;font-weight:700;padding:14px 26px;border-radius:6px;">Visit heartoftexasorganics.com →</a>
+    </p>
+    <p style="color:#6B6B5E;font-size:0.9rem;line-height:1.7;margin:0;">With gratitude,<br>Deborah &amp; the Heart of Texas Organics family<br>
+      <a href="${siteUrl}" style="color:#2C3E2D;">${siteUrl.replace(/^https?:\/\//, '')}</a></p>
+  </div>`;
+}
+
 // --- Market QR checkout (chili.html) — Garlic Chili Crunch sold in person at a
 // market booth. No pickup/delivery questions: the customer already has the jar.
 // Prices are set HERE, never trusted from the browser: $18 a jar; any pair is
@@ -3319,6 +3364,12 @@ app.post('/api/market-checkout', express.json(), async (req, res) => {
   try {
     const qty  = Number(req.body?.qty);
     const wrap = Number(req.body?.wrap || 0);
+    const name  = String(req.body?.name  || '').trim().slice(0, 120);
+    const email = String(req.body?.email || '').trim().slice(0, 200);
+    if (!name) return res.status(400).json({ error: 'Please enter your name.' });
+    if (!/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(email)) {
+      return res.status(400).json({ error: 'Please enter a valid email for your receipt.' });
+    }
     if (!Number.isInteger(qty) || qty < 1 || qty > MARKET_MAX_JARS) {
       return res.status(400).json({ error: `Please choose 1 to ${MARKET_MAX_JARS} jars.` });
     }
@@ -3350,7 +3401,9 @@ app.post('/api/market-checkout', express.json(), async (req, res) => {
       line_items: lineItems,
       success_url: `${origin}/success.html?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url:  `${origin}/chili.html?qty=${qty}`,
+      customer_email: email,
       metadata: {
+        customer_name: name,
         delivery_method: 'pickup',
         pickup_location: 'Market booth: handed over in person',
         source: 'market-qr',

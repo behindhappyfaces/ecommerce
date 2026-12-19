@@ -3328,10 +3328,16 @@ function marketThankYouEmail({ name, items, totalCents, siteUrl, sessionId }) {
   return `<div style="font-family:Georgia,serif;max-width:600px;margin:0 auto;padding:36px 28px;background:#F5F0E8;">
     <img src="${siteUrl}/images/logo.png" alt="Heart of Texas Organics" style="height:56px;margin-bottom:22px;" />
     <h2 style="color:#2C3E2D;font-size:1.6rem;margin:0 0 14px;">Thank you, ${first}! 🌶️</h2>
+    <p style="color:#3d3d3d;line-height:1.8;margin:0 0 16px;">
+      We're so glad you stopped by our booth at the holiday market and took home a jar of our Toasted Garlic Chili Crunch!
+      We hope it brings a little extra flavor and holiday cheer to your table this year. Made with organic raw cold-pressed
+      coconut oil, chili flakes, jalapeño, and sea salt, topped with a <strong>Chile de árbol</strong>, it adds the perfect
+      finishing touch to just about everything. And it's made with <strong>NO SEED OIL!</strong> So go ahead, cook with it
+      and spoon generously!
+    </p>
     <p style="color:#3d3d3d;line-height:1.8;margin:0 0 22px;">
-      We're so glad you stopped by our booth and took home some Toasted Garlic Chili Crunch.
-      It's made with organic raw cold-pressed coconut oil and no seed oil, so spoon it on everything.
-      <br><br><strong>Quick tip:</strong> coconut oil firms up when it's cool. Keep it someplace warm and it loosens right back up.
+      <strong>A little kitchen tip:</strong> Coconut oil naturally firms up when kept in cool temps. If your chili crunch gets
+      a little cozy and solidifies, simply place it somewhere warm, or heat it up and it'll loosen right back up.
     </p>
     <div style="background:#fff;border-radius:6px;overflow:hidden;margin-bottom:22px;">
       <div style="background:#2C3E2D;padding:12px 16px;">
@@ -3346,8 +3352,9 @@ function marketThankYouEmail({ name, items, totalCents, siteUrl, sessionId }) {
     <p style="text-align:center;margin:0 0 28px;">
       <a href="${siteUrl}" style="display:inline-block;background:#8B4A2F;color:#fff;text-decoration:none;font-family:sans-serif;font-weight:700;padding:14px 26px;border-radius:6px;">Visit heartoftexasorganics.com →</a>
     </p>
-    <p style="color:#6B6B5E;font-size:0.9rem;line-height:1.7;margin:0;">With gratitude,<br>Deborah &amp; the Heart of Texas Organics family<br>
-      <a href="${siteUrl}" style="color:#2C3E2D;">${siteUrl.replace(/^https?:\/\//, '')}</a></p>
+    <p style="color:#3d3d3d;line-height:1.7;margin:0;">Your local farmer!<br><br>
+      Deborah<br>Head Hen in Charge<br>
+      <a href="${siteUrl}" style="color:#7a1f2b;">❤️ of Texas's Organics!</a></p>
   </div>`;
 }
 

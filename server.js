@@ -1125,11 +1125,21 @@ app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res)
               console.error('PDF generation error:', pdfErr.message);
             }
             if (session.metadata?.source === 'market-qr') {
-              await sendEmailTo(customerEmail,
-                'Thank you for your purchase! Your Heart of Texas Organics receipt 🌶️',
-                marketThankYouEmail({ name: customerName, items: productItems, totalCents: session.amount_total, siteUrl, sessionId: session.id }),
-                pdfAttachments
-              );
+              const tySubject = 'Thank you for your purchase! Your Heart of Texas Organics receipt 🌶️';
+              const tyHtml = marketThankYouEmail({ name: customerName, items: productItems, totalCents: session.amount_total, siteUrl, sessionId: session.id });
+              await sendEmailTo(customerEmail, tySubject, tyHtml, pdfAttachments);
+              const sentAt = new Date().toISOString();
+              await saveOrderDB(piId, { receiptEmailedTo: customerEmail, receiptEmailedAt: sentAt })
+                .catch(e => console.warn('[market receipt] order note failed:', e.message));
+              // Exact copy to the operations inbox so there's a record it went out
+              const copyHtml = `
+                <div style="background:#2C3E2D;color:#F5F0E8;font-family:Georgia,serif;font-size:12px;padding:10px 18px;">
+                  📋 <strong>Copy of thank-you receipt</strong> sent to <strong>${escHtml(customerName)}</strong> (${escHtml(customerEmail)})
+                  on ${new Date(sentAt).toLocaleString('en-US', { timeZone: 'America/Chicago' })}
+                </div>
+                ${tyHtml}`;
+              sendEmailTo(ADMIN_EMAIL, `📋 Sent: Thank-you receipt → ${customerName} <${customerEmail}>`, copyHtml, pdfAttachments)
+                .catch(e => console.warn('[market receipt] copy email failed:', e.message));
             } else {
               await sendEmailTo(customerEmail,
                 'Your Heart of Texas Organics Order is Confirmed 🌾',

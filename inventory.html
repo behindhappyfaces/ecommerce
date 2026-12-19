@@ -1324,6 +1324,7 @@
         <p class="section-title" style="margin:0;">Sent Cart Links</p>
         <div style="display:flex;gap:8px;align-items:center;">
           <button id="cl-delete-selected" class="btn-sm" style="display:none;background:#5a1a1a;color:#f4a261;border:1px solid #8b2222;border-radius:4px;padding:4px 12px;cursor:pointer;font-size:0.8rem;">Delete Selected</button>
+          <button id="mk-sample" class="btn-sm btn-ghost" title="Emails a sample of the market thank-you receipt to the operations inbox">🌶️ Send me a sample market receipt</button>
           <button id="cl-list-refresh" class="btn-sm btn-ghost">&#8635; Refresh</button>
         </div>
       </div>
@@ -1637,6 +1638,17 @@
     toastTimer = setTimeout(() => toast.classList.remove('show'), 3000);
   }
 
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('#mk-sample'); if (!b) return;
+    b.disabled = true; const t = b.textContent; b.textContent = 'Sending…';
+    try {
+      const r = await fetch('/admin/market-receipt/sample', { method: 'POST', headers: authHeaders() });
+      const d = await r.json();
+      if (!r.ok || !d.ok) throw new Error(d.error || 'Failed');
+      showToast('Sample receipt sent to ' + d.to);
+    } catch (err) { showToast('Could not send sample: ' + err.message, true); }
+    b.disabled = false; b.textContent = t;
+  });
   function authHeaders() {
     return { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token };
   }

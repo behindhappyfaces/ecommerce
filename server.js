@@ -3368,6 +3368,38 @@ function marketThankYouEmail({ name, items, totalCents, siteUrl, sessionId }) {
   </div>`;
 }
 
+// Admin-only: email a SAMPLE market thank-you receipt (with PDF) to the operations
+// inbox so the owner can see exactly what customers get. Button in inventory.html.
+app.post('/admin/market-receipt/sample', requireAdmin, async (req, res) => {
+  try {
+    const siteUrl = process.env.SITE_URL || 'https://www.heartoftexasorganics.com';
+    const items = [
+      { description: 'Garlic Chili Crunch', quantity: 2, amount_total: 3500 },
+      { description: 'Garlic Chili Crunch', quantity: 1, amount_total: 1800 },
+      { description: 'Gift Wrapping',       quantity: 1, amount_total: 150 },
+    ];
+    const html = marketThankYouEmail({ name: 'Sample Customer', items, totalCents: 5450, siteUrl, sessionId: 'cs_sample_MARKET01' });
+    let attachments = [];
+    try {
+      const pdf = await generateReceiptPDF({
+        sessionId: 'cs_sample_MARKET01', created: new Date().toISOString(),
+        customerName: 'Sample Customer', customerEmail: 'sample@example.com',
+        deliveryMethod: 'pickup', pickupLocation: 'Market booth: handed over in person',
+        items: items.map(i => ({ name: i.description, qty: i.quantity, price: Math.round(i.amount_total / i.quantity) })),
+        total: 5450,
+      });
+      attachments = [{ filename: 'HOTO-Receipt.pdf', content: pdf, contentType: 'application/pdf' }];
+    } catch (e) { console.warn('[market sample] pdf failed:', e.message); }
+    const banner = `<div style="background:#8B4A2F;color:#fff;font-family:Georgia,serif;font-size:12px;padding:10px 18px;">
+      🧪 <strong>SAMPLE</strong> of the thank-you receipt market customers receive after paying (made-up order).</div>`;
+    await sendEmailTo(ADMIN_EMAIL, '🧪 SAMPLE: Thank you for your purchase! Your Heart of Texas Organics receipt 🌶️', banner + html, attachments);
+    res.json({ ok: true, to: ADMIN_EMAIL });
+  } catch (e) {
+    console.error('[market sample]', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // --- Market QR checkout (chili.html) — Garlic Chili Crunch sold in person at a
 // market booth. No pickup/delivery questions: the customer already has the jar.
 // Prices are set HERE, never trusted from the browser: $18 a jar; any pair is

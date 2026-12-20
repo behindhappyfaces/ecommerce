@@ -612,6 +612,15 @@ async function deletePendingCartDB(token) {
   await pg.query('DELETE FROM pending_carts WHERE token = $1', [token]);
 }
 
+// A cart link the farm cancelled (order called off, nothing collected).
+// It stays in the admin list for the record but can't be opened or paid.
+const CART_LINK_CANCELLED_MSG = 'This order link is no longer active. Please contact Heart of Texas Organics with any questions.';
+async function isCartLinkCancelled(token) {
+  if (!token || typeof token !== 'string') return false;
+  const cart = await getPendingCartDB(token);
+  return !!(cart && cart.cancelled);
+}
+
 async function readOrdersDB() {
   const pg = getPcPool();
   if (!pg) return readOrders();
@@ -2991,6 +3000,10 @@ app.post('/create-checkout-session', async (req, res) => {
     const origin = `${req.protocol}://${req.get('host')}`;
     let isShip = delivery_method !== 'pickup';
 
+    if (cart_link_token && await isCartLinkCancelled(cart_link_token)) {
+      return res.status(410).json({ error: CART_LINK_CANCELLED_MSG, cancelled: true });
+    }
+
     // Thanksgiving hen/rooster reservations aren't open yet
     // — except through an admin-created cart link, so they can be sold one-on-one
     if (!HEN_RESERVATIONS_OPEN && Array.isArray(items) && items.some(i => ['thanksgiving-hen', 'thanksgiving-rooster', 'addon-hen-smoke-request'].includes(i.id))) {
@@ -3514,9 +3527,13 @@ app.post('/api/market-checkout', express.json(), async (req, res) => {
 
 app.post('/create-subscription-session', async (req, res) => {
   try {
-    const { item, delivery_method, pickup_location } = req.body;
+    const { item, delivery_method, pickup_location, cart_link_token } = req.body;
     const origin = `${req.protocol}://${req.get('host')}`;
     const isShip = delivery_method !== 'pickup';
+
+    if (cart_link_token && await isCartLinkCancelled(cart_link_token)) {
+      return res.status(410).json({ error: CART_LINK_CANCELLED_MSG, cancelled: true });
+    }
 
     const subMeta = { delivery_method: delivery_method || 'ship' };
     if (pickup_location) subMeta.pickup_location = pickup_location;
@@ -3560,6 +3577,9 @@ app.post('/create-cart-subscription', async (req, res) => {
   try {
     const { items, delivery_method, pickup_location } = req.body;
     const origin = `${req.protocol}://${req.get('host')}`;
+    if (req.body.cart_link_token && await isCartLinkCancelled(req.body.cart_link_token)) {
+      return res.status(410).json({ error: CART_LINK_CANCELLED_MSG, cancelled: true });
+    }
     if (!items?.length) return res.status(400).json({ error: 'No items' });
 
     const weeklyTotal   = items.reduce((s, i) => s + i.price * i.quantity, 0);
@@ -3655,6 +3675,9 @@ app.post('/create-crypto-session', async (req, res) => {
   try {
     const { items } = req.body;
     const origin = `${req.protocol}://${req.get('host')}`;
+    if (req.body.cart_link_token && await isCartLinkCancelled(req.body.cart_link_token)) {
+      return res.status(410).json({ error: CART_LINK_CANCELLED_MSG, cancelled: true });
+    }
 
     const totalCents  = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
     const description = items.map(i => `${i.quantity}× ${i.name}`).join(', ');
@@ -4375,6 +4398,7 @@ app.post('/admin/cart-links/:token/resend', requireAdmin, express.json(), async 
   try {
     const cart = await getPendingCartDB(req.params.token);
     if (!cart) return res.status(404).json({ error: 'Cart link not found' });
+    if (cart.cancelled) return res.status(400).json({ error: 'This cart link is cancelled. Reactivate it before resending.' });
     if (!cart.email) return res.status(400).json({ error: 'This cart link has no customer email on file' });
 
     const html = buildCartPreviewHtml(cart);
@@ -4522,6 +4546,34 @@ app.post('/admin/cart-links/:token/preview', requireAdmin, express.json(), async
 });
 
 // Manually mark a cart link as paid (when Stripe webhook didn't fire)
+// Cancel a sent cart link: kept in the list as "Cancelled", but the customer
+// can no longer open it or check out with it, and reminders stop.
+app.post('/admin/cart-links/:token/cancel', requireAdmin, async (req, res) => {
+  try {
+    const cart = await getPendingCartDB(req.params.token);
+    if (!cart) return res.status(404).json({ error: 'Cart link not found' });
+    if (cart.completed) return res.status(400).json({ error: 'This order is already paid. Refund it in Stripe instead.' });
+    const cancelledAt = new Date().toISOString();
+    await updatePendingCartDB(req.params.token, { cancelled: true, cancelledAt });
+    res.json({ ok: true, cancelledAt });
+  } catch (e) {
+    console.error('[cart-link cancel]', e.message);
+    res.status(500).json({ error: 'Could not cancel cart link' });
+  }
+});
+
+app.post('/admin/cart-links/:token/reactivate', requireAdmin, async (req, res) => {
+  try {
+    const cart = await getPendingCartDB(req.params.token);
+    if (!cart) return res.status(404).json({ error: 'Cart link not found' });
+    await updatePendingCartDB(req.params.token, { cancelled: false, cancelledAt: null });
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('[cart-link reactivate]', e.message);
+    res.status(500).json({ error: 'Could not reactivate cart link' });
+  }
+});
+
 app.post('/admin/cart-links/:token/mark-paid', requireAdmin, async (req, res) => {
   try {
     const cart = await getPendingCartDB(req.params.token);
@@ -4568,6 +4620,8 @@ app.post('/admin/cart-links/:token/duplicate', requireAdmin, async (req, res) =>
       remindersSent:  0,
       lastReminderAt: null,
       completed:      false,
+      cancelled:      false,
+      cancelledAt:    null,
     };
     await setPendingCartDB(token, newCart);
 
@@ -5484,6 +5538,7 @@ app.get('/api/restore-cart', async (req, res) => {
     if (!token) return res.status(400).json({ error: 'token required' });
     const cart = await getPendingCartDB(token);
     if (!cart) return res.status(404).json({ error: 'Cart not found or expired' });
+    if (cart.cancelled) return res.status(410).json({ error: CART_LINK_CANCELLED_MSG, cancelled: true });
     res.json({
       ok:           true,
       items:        cart.items,
@@ -5549,7 +5604,7 @@ if (cron) {
 
     for (const token of Object.keys(carts)) {
       const cart = carts[token];
-      if (cart.completed) continue;
+      if (cart.completed || cart.cancelled) continue;
       const age = now - new Date(cart.createdAt).getTime();
 
       if (twilioClient && cart.phone && (cart.remindersSent || 0) < SMS_MESSAGES.length) {

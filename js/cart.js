@@ -1840,6 +1840,8 @@ async function submitOrderWithDetails() {
   if (promoCode && promoAmt) { shipBody.promo_code = promoCode; shipBody.promo_discount_cents = promoAmt; }
   if (taxRatePct > 0) shipBody.tax_rate_pct = taxRatePct;
   if (freeGiftEligible) shipBody.free_gift_eligible = true;
+  const shipLinkToken = localStorage.getItem('hoto-cart-link-token');
+  if (shipLinkToken) shipBody.cart_link_token = shipLinkToken;
 
   try {
     const res = await fetch('/create-checkout-session', {
@@ -1851,6 +1853,9 @@ async function submitOrderWithDetails() {
     if (data.url) {
       localStorage.removeItem('hoto-free-gift-eligible');
       window.location.href = data.url;
+    } else if (data.cancelled) {
+      btn.textContent = 'Proceed to Payment →'; btn.disabled = false;
+      handleCancelledCartLink(shipLinkToken, data.error);
     } else {
       alert(data.error || 'Checkout error');
       btn.textContent = 'Proceed to Payment →'; btn.disabled = false;
@@ -1958,6 +1963,11 @@ async function checkout(deliveryMethod, pickupLocation, pickupContact) {
         } catch {}
       }
       window.location.href = data.url;
+    } else if (data.cancelled) {
+      btn.textContent = original;
+      btn.disabled = false;
+      handleCancelledCartLink(cartLinkToken, data.error);
+      return;
     } else {
       throw new Error(data.error || 'Unknown error');
     }
@@ -2095,6 +2105,8 @@ async function checkoutSubscription(deliveryMethod, pickupLocation, pickupContac
     const body = { items, delivery_method: deliveryMethod || 'ship' };
     if (pickupLocation) body.pickup_location = pickupLocation;
     if (pickupContact)  body.pickup_contact  = pickupContact;
+    const cartSubLinkToken = localStorage.getItem('hoto-cart-link-token');
+    if (cartSubLinkToken) body.cart_link_token = cartSubLinkToken;
     const res = await fetch('/create-cart-subscription', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2105,6 +2117,10 @@ async function checkoutSubscription(deliveryMethod, pickupLocation, pickupContac
       localStorage.setItem('hoto-checkout-delivery', deliveryMethod || 'ship');
       localStorage.setItem('hoto-checkout-location', pickupLocation || '');
       window.location.href = data.url;
+    } else if (data.cancelled) {
+      btn.textContent = `Subscribe — ${fmt(getMonthlyTotal())}/mo`;
+      btn.disabled = false;
+      handleCancelledCartLink(cartSubLinkToken, data.error);
     } else {
       throw new Error(data.error || 'Unknown error');
     }
@@ -2137,11 +2153,15 @@ async function checkoutCrypto() {
     const res = await fetch('/create-crypto-session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items }),
+      body: JSON.stringify({ items, cart_link_token: localStorage.getItem('hoto-cart-link-token') || undefined }),
     });
     const data = await res.json();
     if (data.url) {
       window.location.href = data.url;
+    } else if (data.cancelled) {
+      btn.textContent = original;
+      btn.disabled = false;
+      handleCancelledCartLink(localStorage.getItem('hoto-cart-link-token'), data.error);
     } else {
       throw new Error(data.error || 'Unknown error');
     }
@@ -3795,6 +3815,8 @@ async function subscribe(subId, name, price, deliveryMethod, pickupLocation, swa
   try {
     const body = { item: { name, price }, delivery_method: deliveryMethod || 'ship' };
     if (pickupLocation) body.pickup_location = pickupLocation;
+    const adminSubMeta = getAdminSub();
+    if (adminSubMeta && adminSubMeta.token === subId) body.cart_link_token = subId;
     if (swaps && swaps.length) body.swaps = swaps;
     if (addons && addons.length) body.addons = addons;
     const res = await fetch('/create-subscription-session', {
@@ -3806,6 +3828,10 @@ async function subscribe(subId, name, price, deliveryMethod, pickupLocation, swa
     if (data.url) {
       clearAdminSub();
       window.location.href = data.url;
+    } else if (data.cancelled) {
+      if (btn) { btn.textContent = original; btn.disabled = false; }
+      handleCancelledCartLink(subId, data.error);
+      return;
     } else {
       throw new Error(data.error || 'Unknown error');
     }
@@ -3817,14 +3843,64 @@ async function subscribe(subId, name, price, deliveryMethod, pickupLocation, swa
 
 // --- Init ---
 
+// A cart link the farm cancelled: empty the cart it filled (if it's still
+// in this browser) and tell the customer the link is no longer active.
+function handleCancelledCartLink(token, message) {
+  var linkToken = localStorage.getItem('hoto-cart-link-token');
+  var sub = getAdminSub();
+  var fromThisLink = !token || linkToken === token || (sub && sub.token === token);
+  if (fromThisLink) {
+    localStorage.removeItem('hoto-cart');
+    localStorage.removeItem('hoto-cart-link-token');
+    localStorage.removeItem('hoto-promo-code');
+    localStorage.removeItem('hoto-promo-amt');
+    localStorage.removeItem('hoto-cart-tax-rate');
+    if (sub && (!token || sub.token === token)) clearAdminSub();
+    try { renderCart(); } catch (_) {}
+  }
+  var old = document.getElementById('hoto-link-cancelled');
+  if (old) old.parentNode.removeChild(old);
+  var ov = document.createElement('div');
+  ov.id = 'hoto-link-cancelled';
+  ov.setAttribute('role', 'dialog');
+  ov.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(20,30,20,.55);display:flex;align-items:center;justify-content:center;padding:20px;';
+  var box = document.createElement('div');
+  box.style.cssText = 'background:#fffdf7;max-width:420px;width:100%;border-radius:14px;padding:28px 26px;text-align:center;font-family:inherit;color:#2d3a2d;box-shadow:0 12px 40px rgba(0,0,0,.25);';
+  var h = document.createElement('h3');
+  h.textContent = 'This link is no longer active';
+  h.style.cssText = 'margin:0 0 10px;font-size:1.25rem;';
+  var p = document.createElement('p');
+  p.textContent = message || 'This order link is no longer active. Please contact Heart of Texas Organics with any questions.';
+  p.style.cssText = 'margin:0 0 20px;line-height:1.5;';
+  var b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = 'OK';
+  b.style.cssText = 'background:#2f5d3a;color:#fff;border:none;border-radius:8px;padding:10px 28px;font-size:1rem;cursor:pointer;';
+  b.onclick = function() { ov.parentNode.removeChild(ov); };
+  box.appendChild(h); box.appendChild(p); box.appendChild(b);
+  ov.appendChild(box);
+  (document.body || document.documentElement).appendChild(ov);
+}
+
 // Restore cart from SMS abandon-link or admin cart link (?rc=TOKEN)
 (function() {
   var params = new URLSearchParams(window.location.search);
   var rc = params.get('rc');
   if (!rc) return;
   fetch('/api/restore-cart?token=' + encodeURIComponent(rc))
-    .then(function(r) { return r.ok ? r.json() : null; })
+    .then(function(r) {
+      if (r.status === 410) return r.json().then(function(j) { return { _cancelled: true, error: j && j.error }; });
+      return r.ok ? r.json() : null;
+    })
     .then(function(d) {
+      if (d && d._cancelled) {
+        var url0 = new URL(window.location.href);
+        url0.searchParams.delete('rc');
+        window.history.replaceState({}, '', url0.toString());
+        var show = function() { handleCancelledCartLink(rc, d.error); };
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show); else show();
+        return;
+      }
       if (!d || !d.items || !d.items.length) return;
 
       // Subscription link — load items into cart, store metadata, open cart drawer

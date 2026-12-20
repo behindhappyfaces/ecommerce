@@ -5141,7 +5141,9 @@
     const sentDate = c.createdAt ? new Date(c.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '—';
     const statusBadge = (c.completed
       ? '<span style="color:#6fcf97;">&#10003; Completed</span>'
-      : '<span style="color:#d4a96a;">&#9200; Awaiting Payment</span>')
+      : c.cancelled
+        ? '<span style="color:#e07a5f;">&#10005; Cancelled</span>' + (c.cancelledAt ? '<br><span style="color:#888;font-size:0.7rem;">' + new Date(c.cancelledAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + '</span>' : '')
+        : '<span style="color:#d4a96a;">&#9200; Awaiting Payment</span>')
       + (c.delinquentEmailSentAt
         ? '<br><span style="color:#e07a5f;font-size:0.7rem;" title="Automatic 48h reminder sent ' + new Date(c.delinquentEmailSentAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + '">&#9888; Delinquent reminder sent</span>'
         : '');
@@ -5173,7 +5175,12 @@
       </div>
     </div>`;
 
-    const markPaidBtn = !c.completed
+    const custAttr = (c.name || '').replace(/"/g,'&quot;');
+    const cancelBtn = c.completed ? ''
+      : c.cancelled
+        ? `<button class="btn-sm" style="background:#1a2a3a;color:#8fb8db;border:1px solid #2a4a6a;border-radius:4px;padding:3px 8px;cursor:pointer;font-size:0.75rem;" data-action="reactivate" data-token="${c.token}" data-customer-name="${custAttr}" title="Make this link work again">&#8634; Reactivate</button>`
+        : `<button class="btn-sm" style="background:#3a2a10;color:#f2c94c;border:1px solid #6a4a1a;border-radius:4px;padding:3px 8px;cursor:pointer;font-size:0.75rem;" data-action="cancel-link" data-token="${c.token}" data-customer-name="${custAttr}" title="Order called off: the link stops working, but stays in this list">&#10005; Cancel</button>`;
+    const markPaidBtn = !c.completed && !c.cancelled
       ? `<button class="btn-sm" style="background:#1a3a1a;color:#6fcf97;border:1px solid #2a5a2a;border-radius:4px;padding:3px 8px;cursor:pointer;font-size:0.75rem;" data-action="mark-paid" data-token="${c.token}" data-customer-name="${(c.name || '').replace(/"/g,'&quot;')}">&#10003; Mark Paid</button>`
       : '';
 
@@ -5214,10 +5221,11 @@
         <button class="btn-sm btn-ghost" data-action="copy" data-token="${c.token}" data-url="${escCartLink(c.url)}">Copy Link</button>
         <a class="btn-sm btn-ghost" href="${escCartLink(c.url)}" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;">View Cart</a>
         <button class="btn-sm btn-ghost" data-action="edit-cart" data-token="${c.token}" title="Edit items and discount">&#9998; Edit Cart</button>
-        <button class="btn-sm btn-ghost" data-action="send-modal" data-token="${c.token}" data-sent-count="${c.remindersSent || 0}" data-customer-name="${(c.name || '').replace(/"/g,'&quot;')}" data-customer-email="${(c.email || '').replace(/"/g,'&quot;')}" data-note="${(c.note || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}" data-subject="${(c.subject || '').replace(/"/g,'&quot;')}" title="Open email composer — no email sent until you click Send inside">&#9998; Compose</button>
+        ${c.cancelled ? '' : `<button class="btn-sm btn-ghost" data-action="send-modal" data-token="${c.token}" data-sent-count="${c.remindersSent || 0}" data-customer-name="${(c.name || '').replace(/"/g,'&quot;')}" data-customer-email="${(c.email || '').replace(/"/g,'&quot;')}" data-note="${(c.note || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}" data-subject="${(c.subject || '').replace(/"/g,'&quot;')}" title="Open email composer — no email sent until you click Send inside">&#9998; Compose</button>`}
         <button class="btn-sm btn-ghost" data-action="preview" data-token="${c.token}" title="Preview email">Preview</button>
         <button class="btn-sm btn-ghost" data-action="duplicate" data-token="${c.token}">Duplicate</button>
         ${markPaidBtn}
+        ${cancelBtn}
         ${histBtn}
         <button class="btn-sm" style="background:#5a1a1a;color:#f4a261;border:1px solid #8b2222;border-radius:4px;padding:3px 8px;cursor:pointer;font-size:0.75rem;" data-action="delete" data-token="${c.token}">Delete</button>
       </td>
@@ -5288,6 +5296,22 @@
       const note      = _cartLinkCache[token]?.note ?? (triggerBtn?.dataset.note || '');
       const subject   = triggerBtn?.dataset.subject || '';
       clOpenSendModal(token, custName, custEmail, note, sentCount, subject);
+      return;
+    }
+    if (action === 'cancel-link' || action === 'reactivate') {
+      const custName = triggerBtn?.dataset.customerName || 'this customer';
+      const cancelling = action === 'cancel-link';
+      const msg = cancelling
+        ? `Cancel the cart link for ${custName}?\n\nThe link will stop working: they'll see "This order link is no longer active" and can't check out with it, and reminders stop. It stays in this list as Cancelled, and you can reactivate it later.`
+        : `Reactivate the cart link for ${custName}?\n\nThe link will work again with the same items and prices.`;
+      if (!confirm(msg)) return;
+      try {
+        const res = await fetch(`/admin/cart-links/${token}/${cancelling ? 'cancel' : 'reactivate'}`, { method: 'POST', headers: authHeaders() });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || 'Failed');
+        showToast(cancelling ? 'Cart link cancelled' : 'Cart link reactivated');
+        loadCartLinks();
+      } catch (e) { showToast(e.message, true); }
       return;
     }
     if (action === 'mark-paid') {
@@ -5475,7 +5499,7 @@
     try {
       const res = await fetch('/admin/cart-links', { headers: authHeaders() });
       const rows = await res.json();
-      chCartLinkOptions = (rows || []).filter(c => !c.completed);
+      chCartLinkOptions = (rows || []).filter(c => !c.completed && !c.cancelled);
       select.innerHTML = '<option value="">— Select an open cart link —</option>' +
         chCartLinkOptions.map(c => {
           const label = (c.name || c.email || 'Unnamed') + ' — ' + (c.itemSummary || (c.items || []).length + ' item(s)');

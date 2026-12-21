@@ -3867,17 +3867,14 @@ function handleCancelledCartLink(token, message) {
   var box = document.createElement('div');
   box.style.cssText = 'background:#fffdf7;max-width:420px;width:100%;border-radius:14px;padding:28px 26px;text-align:center;font-family:inherit;color:#2d3a2d;box-shadow:0 12px 40px rgba(0,0,0,.25);';
   var h = document.createElement('h3');
-  h.textContent = 'This link is no longer active';
-  h.style.cssText = 'margin:0 0 10px;font-size:1.25rem;';
-  var p = document.createElement('p');
-  p.textContent = message || 'This order link is no longer active. Please contact Heart of Texas Organics with any questions.';
-  p.style.cssText = 'margin:0 0 20px;line-height:1.5;';
+  h.textContent = 'This Link is no longer active.';
+  h.style.cssText = 'margin:0 0 20px;font-size:1.25rem;';
   var b = document.createElement('button');
   b.type = 'button';
   b.textContent = 'OK';
   b.style.cssText = 'background:#2f5d3a;color:#fff;border:none;border-radius:8px;padding:10px 28px;font-size:1rem;cursor:pointer;';
   b.onclick = function() { ov.parentNode.removeChild(ov); };
-  box.appendChild(h); box.appendChild(p); box.appendChild(b);
+  box.appendChild(h); box.appendChild(b);
   ov.appendChild(box);
   (document.body || document.documentElement).appendChild(ov);
 }

@@ -614,7 +614,7 @@ async function deletePendingCartDB(token) {
 
 // A cart link the farm cancelled (order called off, nothing collected).
 // It stays in the admin list for the record but can't be opened or paid.
-const CART_LINK_CANCELLED_MSG = 'This order link is no longer active. Please contact Heart of Texas Organics with any questions.';
+const CART_LINK_CANCELLED_MSG = 'This Link is no longer active.';
 async function isCartLinkCancelled(token) {
   if (!token || typeof token !== 'string') return false;
   const cart = await getPendingCartDB(token);

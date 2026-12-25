@@ -19,7 +19,7 @@
   }).join('');
 
   document.head.insertAdjacentHTML('beforeend', `<style>
-    .holiday-banner { position: relative; overflow: hidden; background: #1F2D20; color: #F5F0E8;
+    .holiday-banner { position: fixed; top: 0; left: 0; right: 0; z-index: 98; overflow: hidden; background: #1F2D20; color: #F5F0E8;
       padding: 44px 24px 22px; font-family: var(--font-sans); }
     .holiday-banner__lights { position: absolute; top: 0; left: 0; width: 100%; height: 40px; }
     .holiday-banner__inner { max-width: 1060px; margin: 0 auto; display: flex; align-items: center;
@@ -30,7 +30,7 @@
     .holiday-banner__text { font-size: 1rem; line-height: 1.5; margin: 0; color: #E4DCCB; }
     .holiday-banner__text strong { color: #F0C468; font-weight: 600; }
     .holiday-banner__btn { flex: none; background: #F0C468; color: #1F2D20; font-weight: 600;
-      font-size: .95rem; padding: 12px 22px; border-radius: 3px; white-space: nowrap; }
+      font-size: .95rem; padding: 12px 22px; border-radius: 3px; white-space: nowrap; transition: background .3s ease; }
     .holiday-banner__btn:hover { background: #F5F0E8; }
     .holiday-banner__btn:focus-visible { outline: 2px solid #F5F0E8; outline-offset: 3px; }
     .hb-bulb { animation: hb-twinkle 3.6s ease-in-out infinite; }
@@ -46,7 +46,20 @@
       .holiday-banner__text { font-size: .92rem; }
       .holiday-banner__btn { grid-column: 1 / -1; text-align: center; }
     }
-    @media print { .holiday-banner { display: none; } }
+    /* Slim version once the page is scrolled */
+    .holiday-banner--slim { padding: 10px 24px; }
+    .holiday-banner--slim .holiday-banner__lights,
+    .holiday-banner--slim .holiday-banner__title { display: none; }
+    .holiday-banner--slim .holiday-banner__hen { width: 40px; }
+    .holiday-banner--slim .holiday-banner__btn { padding: 8px 16px; }
+    @media (max-width: 768px) {
+      .holiday-banner--slim { padding: 8px 14px; }
+      .holiday-banner--slim .holiday-banner__inner { grid-template-columns: 34px 1fr auto; gap: 10px; }
+      .holiday-banner--slim .holiday-banner__hen { width: 34px; }
+      .holiday-banner--slim .holiday-banner__text { font-size: .8rem; line-height: 1.35; }
+      .holiday-banner--slim .holiday-banner__btn { grid-column: auto; font-size: .82rem; padding: 8px 12px; }
+    }
+    @media print { .holiday-banner { display: none; } body { padding-top: 0 !important; } }
   </style>`);
 
   document.body.insertAdjacentHTML('afterbegin', `
@@ -79,18 +92,30 @@
       </div>
     </aside>`);
 
-  // The nav is fixed to the top, so sit it under the banner until the banner scrolls away
+  // Banner stays pinned while scrolling; the page starts below it and the nav sits under it
   const banner = document.querySelector('.holiday-banner');
   const nav = document.querySelector('.nav');
-  if (nav) {
-    const placeNav = () => {
-      nav.style.top = Math.max(0, banner.offsetHeight - window.scrollY) + 'px';
-    };
-    placeNav();
-    window.addEventListener('scroll', placeNav, { passive: true });
-    window.addEventListener('resize', placeNav);
-    window.addEventListener('load', placeNav);
-  }
+  const menu = document.querySelector('.nav__mobile-menu');
+  const tabs = document.querySelector('.pantry-tabs'); // pinned tab bar on the pantry page
+  const place = () => {
+    banner.classList.toggle('holiday-banner--slim', window.scrollY > 40);
+    const height = banner.offsetHeight;
+    // The open mobile menu covers the whole screen, banner included
+    const menuOpen = menu && menu.classList.contains('open');
+    if (nav) nav.style.top = (menuOpen ? 0 : height) + 'px';
+    if (tabs) tabs.style.top = height + 'px';
+  };
+  // Reserve room for the full-size banner, even if the page loads part-way down
+  const measure = () => {
+    banner.classList.remove('holiday-banner--slim');
+    document.body.style.paddingTop = banner.offsetHeight + 'px';
+    place();
+  };
+  measure();
+  window.addEventListener('scroll', place, { passive: true });
+  window.addEventListener('resize', measure);
+  window.addEventListener('load', measure);
+  if (menu) new MutationObserver(place).observe(menu, { attributes: true, attributeFilter: ['class'] });
 })();
 
 document.addEventListener('DOMContentLoaded', () => {

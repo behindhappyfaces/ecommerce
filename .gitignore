@@ -8,3 +8,6 @@ magazine-subscribers.json
 workshop-interest.json
 delinquent-email-settings.json
 data/
+cart-followup-settings.json
+cart-followup-state.json
+reminder-optouts.json

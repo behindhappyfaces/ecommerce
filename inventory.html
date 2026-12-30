@@ -1254,6 +1254,8 @@
       </div>
     </div>
 
+    <label style="display:flex;align-items:center;gap:8px;margin-bottom:16px;cursor:pointer;max-width:560px;"><input type="checkbox" id="cl-sms-consent" style="accent-color:var(--terra);"><span style="font-size:0.82rem;color:#f0ebe4;">This customer told me it's OK to text them a reminder about this order</span></label>
+
     <button id="cl-generate" class="btn-action" style="margin-bottom:16px;">Generate Cart Link</button>
 
     <div id="cl-result" style="display:none;background:#1a1a1a;border:1px solid #333;border-radius:8px;padding:16px;max-width:560px;">
@@ -1294,27 +1296,36 @@
       </div>
     </div>
 
-    <!-- Delinquent Reminder Email — automatic follow-up for unpaid cart links -->
+    <!-- Cart reminders — automatic follow-ups for unpaid carts -->
     <div style="margin-top:36px;border-top:1px solid #333;padding-top:20px;">
-      <p class="section-title" style="margin:0 0 6px;">Delinquent Reminder Email</p>
-      <p style="font-size:0.82rem;color:#888;margin:0 0 16px;max-width:560px;">Automatically emails anyone with an unpaid cart link 48 hours after it was sent — reuses the same order-summary layout as a manual send, just with the subject and message below. Fires once per cart link, never twice.</p>
-
-      <label style="display:flex;align-items:center;gap:8px;margin-bottom:14px;cursor:pointer;">
-        <input type="checkbox" id="de-enabled" style="cursor:pointer;accent-color:var(--terra);">
-        <span style="font-size:0.85rem;color:#f0ebe4;">Enable automatic reminder</span>
-      </label>
-
-      <div style="margin-bottom:10px;max-width:560px;">
-        <label style="display:block;font-size:0.72rem;color:#888;margin-bottom:4px;letter-spacing:0.06em;text-transform:uppercase;">Subject</label>
-        <input id="de-subject" type="text" style="width:100%;padding:8px 10px;background:#1a1a1a;border:1px solid #333;border-radius:6px;color:#f0ebe4;font-size:0.85rem;box-sizing:border-box;font-family:inherit;">
+      <p class="section-title" style="margin:0 0 6px;">Cart Reminders</p>
+      <p style="font-size:0.82rem;color:#888;margin:0 0 10px;max-width:560px;">Sent automatically to shoppers who start checkout and don't pay, and to customers you've emailed a cart link. They stop as soon as the order is paid, cancelled or expired.</p>
+      <p id="fu-stats" style="font-size:0.85rem;color:#8db88f;margin:0 0 14px;"></p>
+      <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px;cursor:pointer;"><input type="checkbox" id="fu-email" style="accent-color:var(--terra);"><span style="font-size:0.85rem;color:#f0ebe4;">Send reminder emails</span></label>
+      <label style="display:flex;align-items:center;gap:8px;margin-bottom:4px;cursor:pointer;"><input type="checkbox" id="fu-text" style="accent-color:var(--terra);"><span style="font-size:0.85rem;color:#f0ebe4;">Send a reminder text (only to people who agreed to texts)</span></label>
+      <p id="fu-text-status" style="font-size:0.78rem;margin:0 0 16px 24px;"></p>
+      <div style="margin-bottom:16px;max-width:560px;">
+        <p style="font-size:0.78rem;color:#d4a96a;margin:0 0 6px;">Email 1: after 1 hour</p>
+        <input id="fu-email1-subject" aria-label="Email 1: after 1 hour subject" type="text" style="width:100%;padding:8px 10px;background:#1a1a1a;border:1px solid #333;border-radius:6px;color:#f0ebe4;font-size:0.85rem;box-sizing:border-box;font-family:inherit;margin-bottom:6px;">
+        <textarea id="fu-email1-body" aria-label="Email 1: after 1 hour message" rows="2" style="width:100%;padding:8px 10px;background:#1a1a1a;border:1px solid #333;border-radius:6px;color:#f0ebe4;font-size:0.85rem;box-sizing:border-box;font-family:inherit;margin-bottom:6px;"></textarea>
       </div>
-      <div style="margin-bottom:14px;max-width:560px;">
-        <label style="display:block;font-size:0.72rem;color:#888;margin-bottom:4px;letter-spacing:0.06em;text-transform:uppercase;">Message</label>
-        <textarea id="de-body" rows="3" style="width:100%;padding:8px 10px;background:#1a1a1a;border:1px solid #333;border-radius:6px;color:#f0ebe4;font-size:0.82rem;resize:vertical;box-sizing:border-box;font-family:inherit;"></textarea>
+      <div style="margin-bottom:16px;max-width:560px;">
+        <p style="font-size:0.78rem;color:#d4a96a;margin:0 0 6px;">Text: after 4 hours, 9am to 8pm only (your link and "Reply STOP" are added for you)</p>
+        <textarea id="fu-text1-body" aria-label="Text: after 4 hours, 9am to 8pm only (your link and "Reply STOP" are added for you) message" rows="2" style="width:100%;padding:8px 10px;background:#1a1a1a;border:1px solid #333;border-radius:6px;color:#f0ebe4;font-size:0.85rem;box-sizing:border-box;font-family:inherit;margin-bottom:6px;"></textarea>
+      </div>
+      <div style="margin-bottom:16px;max-width:560px;">
+        <p style="font-size:0.78rem;color:#d4a96a;margin:0 0 6px;">Email 2: after 24 hours</p>
+        <input id="fu-email2-subject" aria-label="Email 2: after 24 hours subject" type="text" style="width:100%;padding:8px 10px;background:#1a1a1a;border:1px solid #333;border-radius:6px;color:#f0ebe4;font-size:0.85rem;box-sizing:border-box;font-family:inherit;margin-bottom:6px;">
+        <textarea id="fu-email2-body" aria-label="Email 2: after 24 hours message" rows="2" style="width:100%;padding:8px 10px;background:#1a1a1a;border:1px solid #333;border-radius:6px;color:#f0ebe4;font-size:0.85rem;box-sizing:border-box;font-family:inherit;margin-bottom:6px;"></textarea>
+      </div>
+      <div style="margin-bottom:16px;max-width:560px;">
+        <p style="font-size:0.78rem;color:#d4a96a;margin:0 0 6px;">Email 3: after 64 hours (cart links also show when they expire)</p>
+        <input id="fu-email3-subject" aria-label="Email 3: after 64 hours (cart links also show when they expire) subject" type="text" style="width:100%;padding:8px 10px;background:#1a1a1a;border:1px solid #333;border-radius:6px;color:#f0ebe4;font-size:0.85rem;box-sizing:border-box;font-family:inherit;margin-bottom:6px;">
+        <textarea id="fu-email3-body" aria-label="Email 3: after 64 hours (cart links also show when they expire) message" rows="2" style="width:100%;padding:8px 10px;background:#1a1a1a;border:1px solid #333;border-radius:6px;color:#f0ebe4;font-size:0.85rem;box-sizing:border-box;font-family:inherit;margin-bottom:6px;"></textarea>
       </div>
       <div style="display:flex;gap:8px;align-items:center;">
-        <button id="de-save" class="btn-action">Save Reminder Settings</button>
-        <span id="de-save-msg" style="font-size:0.75rem;display:none;"></span>
+        <button id="fu-save" class="btn-action">Save Reminders</button>
+        <span id="fu-msg" style="font-size:0.75rem;"></span>
       </div>
     </div>
 
@@ -1718,7 +1729,7 @@
       if (btn.dataset.tab === 'subscribers') loadSubscribers();
       if (btn.dataset.tab === 'staples') loadStaples();
       if (btn.dataset.tab === 'workshop-interest') loadWorkshopInterest();
-      if (btn.dataset.tab === 'cart-links') { loadCartLinks(); loadDelinquentEmailSettings(); }
+      if (btn.dataset.tab === 'cart-links') { loadCartLinks(); loadCartReminders(); }
       if (btn.dataset.tab === 'delivery-promos') loadDeliveryPromos();
       if (btn.dataset.tab === 'recipe-codes') loadRecipeCodes();
       if (btn.dataset.tab === 'waitlist') loadWaitlist();
@@ -4823,6 +4834,7 @@
       document.getElementById('cl-cust-name').value  = cart.name  || '';
       document.getElementById('cl-cust-email').value = cart.email || '';
       document.getElementById('cl-cust-phone').value = cart.phone || '';
+      document.getElementById('cl-sms-consent').checked = !!cart.smsConsent;
       document.getElementById('cl-source').value     = cart.source || '';
       const noteInp = document.getElementById('cl-note');
       const noteIsHtml = /<[a-z][^>]*>/i.test(cart.note || '');
@@ -4888,6 +4900,7 @@
       const custName   = document.getElementById('cl-cust-name').value.trim();
       const custEmail  = document.getElementById('cl-cust-email').value.trim();
       const custPhone  = document.getElementById('cl-cust-phone').value.trim();
+      const smsConsent = document.getElementById('cl-sms-consent').checked;
       const custSource = document.getElementById('cl-source').value;
 
       // If editing an existing cart link, PATCH it instead of creating a new one
@@ -4896,7 +4909,7 @@
           const res = await fetch(`/admin/cart-links/${_editingCartToken}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + (localStorage.getItem('inv_token') || '') },
-            body: JSON.stringify({ items, note, discount, taxRate, name: custName, email: custEmail, phone: custPhone, source: custSource }),
+            body: JSON.stringify({ items, note, discount, taxRate, name: custName, email: custEmail, phone: custPhone, source: custSource, smsConsent }),
           });
           const data = await res.json();
           if (!data.ok) throw new Error(data.error || 'Failed');
@@ -4914,7 +4927,7 @@
       }
 
       try {
-        const body = { items, note, subscription: isSub, subPrice, discount, taxRate, custName, custEmail, custPhone, custSource };
+        const body = { items, note, subscription: isSub, subPrice, discount, taxRate, custName, custEmail, custPhone, custSource, smsConsent };
         const res  = await fetch('/admin/create-cart-link', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + (localStorage.getItem('inv_token') || '') },
@@ -4925,6 +4938,7 @@
         clearDraft();
         // Reset all product checkboxes so stale selections don't carry into the next link
         document.querySelectorAll('#cl-product-rows input[type=checkbox][data-id]').forEach(cb => cb.checked = false);
+        document.getElementById('cl-sms-consent').checked = false;   // ask again for the next customer
         document.getElementById('cl-link').value = data.url;
         // Refresh the sent list so the new link appears and there's no confusion with old entries
         loadCartLinks();
@@ -5057,47 +5071,37 @@
     });
   }());
 
-  // ── DELINQUENT REMINDER EMAIL — settings for the automatic 48h follow-up ────
-  async function loadDelinquentEmailSettings() {
+  // ── CART REMINDERS — settings for the automatic follow-ups ─────────────────
+  const FU_FIELDS = [['email1','subject'],['email1','body'],['text1','body'],['email2','subject'],['email2','body'],['email3','subject'],['email3','body']];
+  function fillCartReminders(s) {
+    document.getElementById('fu-email').checked = s.emailEnabled;
+    document.getElementById('fu-text').checked  = s.textEnabled;
+    FU_FIELDS.forEach(([k, f]) => { document.getElementById(`fu-${k}-${f}`).value = s[k][f]; });
+  }
+  async function loadCartReminders() {
     try {
-      const res = await fetch('/admin/delinquent-email-settings', { headers: authHeaders() });
-      const s = await res.json();
-      document.getElementById('de-enabled').checked = !!s.enabled;
-      document.getElementById('de-subject').value = s.subject || '';
-      document.getElementById('de-body').value = s.body || '';
+      const res = await fetch('/admin/cart-followups', { headers: authHeaders() });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const d = await res.json();
+      fillCartReminders(d.settings);
+      document.getElementById('fu-stats').textContent = `${d.stats.waiting} unpaid in the last 72 hours · ${d.stats.reminded} reminded so far · ${d.stats.recovered} of those paid`;
+      const t = document.getElementById('fu-text-status');
+      t.textContent = d.textReady ? '✓ Texting is connected' : 'Texting is not connected yet, so no texts will go out. Emails still will.';
+      t.style.color = d.textReady ? '#6fcf97' : '#f2994a';
     } catch (e) {
-      console.error('Failed to load delinquent email settings', e);
+      document.getElementById('fu-stats').textContent = 'Could not load cart reminders.';
     }
   }
-
-  document.getElementById('de-save').addEventListener('click', async () => {
-    const btn = document.getElementById('de-save');
-    const msg = document.getElementById('de-save-msg');
-    btn.disabled = true;
-    btn.textContent = 'Saving…';
+  document.getElementById('fu-save').addEventListener('click', async () => {
+    const msg = document.getElementById('fu-msg');
+    const body = { emailEnabled: document.getElementById('fu-email').checked, textEnabled: document.getElementById('fu-text').checked };
+    FU_FIELDS.forEach(([k, f]) => { (body[k] = body[k] || {})[f] = document.getElementById(`fu-${k}-${f}`).value; });
     try {
-      const res = await fetch('/admin/delinquent-email-settings', {
-        method: 'PUT',
-        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          enabled: document.getElementById('de-enabled').checked,
-          subject: document.getElementById('de-subject').value,
-          body:    document.getElementById('de-body').value,
-        }),
-      });
-      if (!res.ok) throw new Error('Save failed');
-      msg.textContent = '✓ Saved';
-      msg.style.color = '#6fcf97';
-      msg.style.display = 'inline';
-      setTimeout(() => { msg.style.display = 'none'; }, 2500);
-    } catch (e) {
-      msg.textContent = 'Could not save — try again';
-      msg.style.color = '#e07a5f';
-      msg.style.display = 'inline';
-    } finally {
-      btn.disabled = false;
-      btn.textContent = 'Save Reminder Settings';
-    }
+      const res = await fetch('/admin/cart-followups', { method: 'PUT', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      fillCartReminders((await res.json()).settings);
+      msg.textContent = '✓ Saved'; msg.style.color = '#6fcf97';
+    } catch (e) { msg.textContent = 'Could not save. Try again.'; msg.style.color = '#e07a5f'; }
   });
 
   // ── SENT CART LINKS — view, resend, duplicate ───────────────────────────────
@@ -5141,12 +5145,15 @@
     const sentDate = c.createdAt ? new Date(c.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '—';
     const statusBadge = (c.completed
       ? '<span style="color:#6fcf97;">&#10003; Completed</span>'
+      : c.expired
+        ? '<span style="color:#e07a5f;">&#8987; Expired</span><br><span style="color:#888;font-size:0.7rem;">72 hrs passed</span>'
       : c.cancelled
         ? '<span style="color:#e07a5f;">&#10005; Cancelled</span>' + (c.cancelledAt ? '<br><span style="color:#888;font-size:0.7rem;">' + new Date(c.cancelledAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + '</span>' : '')
-        : '<span style="color:#d4a96a;">&#9200; Awaiting Payment</span>')
-      + (c.delinquentEmailSentAt
-        ? '<br><span style="color:#e07a5f;font-size:0.7rem;" title="Automatic 48h reminder sent ' + new Date(c.delinquentEmailSentAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + '">&#9888; Delinquent reminder sent</span>'
-        : '');
+        : '<span style="color:#d4a96a;">&#9200; Awaiting Payment</span>' + (c.expiresAt ? '<br><span style="color:#888;font-size:0.7rem;">Expires ' + new Date(c.expiresAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '</span>' : ''))
+      + (() => {
+          const n = Object.values((c.followUps && c.followUps.sent) || {}).filter(v => v !== 'failed').length;
+          return n ? '<br><span style="color:#8fb8db;font-size:0.7rem;">' + n + ' reminder' + (n > 1 ? 's' : '') + ' sent</span>' : '';
+        })();
     const emailBadge = !c.remindersSent
       ? '<span style="color:#f2994a;font-size:0.72rem;">&#9993; Not sent</span>'
       : '<span style="color:#8db88f;font-size:0.72rem;">&#9993; Sent ' + c.remindersSent + 'x</span>';
@@ -5177,8 +5184,8 @@
 
     const custAttr = (c.name || '').replace(/"/g,'&quot;');
     const cancelBtn = c.completed ? ''
-      : c.cancelled
-        ? `<button class="btn-sm" style="background:#1a2a3a;color:#8fb8db;border:1px solid #2a4a6a;border-radius:4px;padding:3px 8px;cursor:pointer;font-size:0.75rem;" data-action="reactivate" data-token="${c.token}" data-customer-name="${custAttr}" title="Make this link work again">&#8634; Reactivate</button>`
+      : (c.cancelled || c.expired)
+        ? `<button class="btn-sm" style="background:#1a2a3a;color:#8fb8db;border:1px solid #2a4a6a;border-radius:4px;padding:3px 8px;cursor:pointer;font-size:0.75rem;" data-action="reactivate" data-token="${c.token}" data-customer-name="${custAttr}" title="Make this link work again for another 72 hours">&#8634; Reactivate</button>`
         : `<button class="btn-sm" style="background:#3a2a10;color:#f2c94c;border:1px solid #6a4a1a;border-radius:4px;padding:3px 8px;cursor:pointer;font-size:0.75rem;" data-action="cancel-link" data-token="${c.token}" data-customer-name="${custAttr}" title="Order called off: the link stops working, but stays in this list">&#10005; Cancel</button>`;
     const markPaidBtn = !c.completed && !c.cancelled
       ? `<button class="btn-sm" style="background:#1a3a1a;color:#6fcf97;border:1px solid #2a5a2a;border-radius:4px;padding:3px 8px;cursor:pointer;font-size:0.75rem;" data-action="mark-paid" data-token="${c.token}" data-customer-name="${(c.name || '').replace(/"/g,'&quot;')}">&#10003; Mark Paid</button>`
@@ -5303,7 +5310,7 @@
       const cancelling = action === 'cancel-link';
       const msg = cancelling
         ? `Cancel the cart link for ${custName}?\n\nThe link will stop working: they'll see "This order link is no longer active" and can't check out with it, and reminders stop. It stays in this list as Cancelled, and you can reactivate it later.`
-        : `Reactivate the cart link for ${custName}?\n\nThe link will work again with the same items and prices.`;
+        : `Reactivate the cart link for ${custName}?\n\nThe link will work again with the same items and prices for another 72 hours.`;
       if (!confirm(msg)) return;
       try {
         const res = await fetch(`/admin/cart-links/${token}/${cancelling ? 'cancel' : 'reactivate'}`, { method: 'POST', headers: authHeaders() });
@@ -5499,7 +5506,7 @@
     try {
       const res = await fetch('/admin/cart-links', { headers: authHeaders() });
       const rows = await res.json();
-      chCartLinkOptions = (rows || []).filter(c => !c.completed && !c.cancelled);
+      chCartLinkOptions = (rows || []).filter(c => !c.completed && !c.cancelled && !c.expired);
       select.innerHTML = '<option value="">— Select an open cart link —</option>' +
         chCartLinkOptions.map(c => {
           const label = (c.name || c.email || 'Unnamed') + ' — ' + (c.itemSummary || (c.items || []).length + ' item(s)');

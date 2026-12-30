@@ -1855,7 +1855,7 @@ async function submitOrderWithDetails() {
       window.location.href = data.url;
     } else if (data.cancelled) {
       btn.textContent = 'Proceed to Payment →'; btn.disabled = false;
-      handleCancelledCartLink(shipLinkToken, data.error);
+      handleCancelledCartLink(shipLinkToken, data.error, data.expired);
     } else {
       alert(data.error || 'Checkout error');
       btn.textContent = 'Proceed to Payment →'; btn.disabled = false;
@@ -1867,6 +1867,43 @@ async function submitOrderWithDetails() {
 }
 
 // --- Checkout ---
+
+// Unchecked by default: texting a cart reminder needs the shopper's own yes.
+// Keep the wording in step with CART_TEXT_CONSENT in server.js.
+function mkTextConsent(id = 'cart-text-consent') {
+  // Starts checked only if this shopper already said yes for this same phone number
+  const saved = getSavedContact();
+  const label = document.createElement('label');
+  label.style.cssText = 'display:flex;gap:10px;align-items:flex-start;text-align:left;font-size:0.8rem;line-height:1.45;color:#555;margin:14px 0;cursor:pointer;';
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.id = id;
+  box.checked = !!(saved.textOk && saved.phone && saved.textOk === _digits(saved.phone));
+  box.style.cssText = 'margin-top:3px;width:18px;height:18px;flex:none;';
+  const txt = document.createElement('span');
+  txt.textContent = 'Text me a reminder if I leave items in my cart. One text per cart. Message and data rates may apply. Reply STOP to opt out. Not required to order.';
+  label.appendChild(box); label.appendChild(txt);
+  return { label, box };
+}
+
+function mkReminderNote() {
+  const p = document.createElement('p');
+  p.style.cssText = 'font-size:0.76rem;color:#888;line-height:1.45;margin:0 0 12px;text-align:left;';
+  p.textContent = 'If you don\'t finish checking out, we may email you a reminder. You can stop those anytime.';
+  return p;
+}
+
+// Contact info this shopper gave us before, kept only in their own browser.
+// Never look contact info up on the server from a typed email: that would show
+// one customer's details to anyone who knows their address.
+function getSavedContact() {
+  try { return JSON.parse(localStorage.getItem('hoto-pickup-contact') || '{}') || {}; } catch { return {}; }
+}
+function saveContact(c) {
+  localStorage.setItem('hoto-pickup-contact', JSON.stringify({ ...getSavedContact(), ...c }));
+}
+const _digits = v => String(v || '').replace(/\D/g, '').slice(-10);
+const validEmail = v => /^\S+@\S+\.\S+$/.test(v || '');
 
 async function checkout(deliveryMethod, pickupLocation, pickupContact) {
   const cart = getCart();
@@ -1909,6 +1946,7 @@ async function checkout(deliveryMethod, pickupLocation, pickupContact) {
     if (pickupLocation)                body.pickup_location    = pickupLocation;
     if (pickupContact)                 body.pickup_contact     = pickupContact;
     if (pickupContact?.address)        body.delivery_address   = pickupContact.address;
+    if (pickupContact?.contact)        body.delivery_contact   = pickupContact.contact;
     if (pickupContact?.deliveryFeeCents)  body.delivery_fee_cents    = pickupContact.deliveryFeeCents;
     if (pickupContact?.deliveryPromoCode) body.delivery_promo_code   = pickupContact.deliveryPromoCode;
     if (items.some(i => i.id === 'breakfast-bundle')) {
@@ -1947,15 +1985,19 @@ async function checkout(deliveryMethod, pickupLocation, pickupContact) {
       localStorage.removeItem('hoto-cart-link-token');
       localStorage.removeItem('hoto-sampler-delivery');
       localStorage.removeItem('hoto-workshop-details');
-      // Save abandoned cart so SMS reminders can fire if they don't complete
-      if (deliveryMethod === 'pickup' && pickupContact?.phone) {
+      // Save the cart so we can send a reminder if they don't finish paying.
+      // Carts opened from a link are already saved.
+    const _rem = deliveryMethod === 'pickup' ? pickupContact : pickupContact?.contact;
+      if (!cartLinkToken && _rem && (_rem.phone || _rem.email)) {
         try {
           await fetch('/api/save-pending-cart', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              phone:    pickupContact.phone,
-              email:    pickupContact.email || '',
+              phone:    _rem.phone || '',
+              email:    _rem.email || '',
+              smsConsent: !!_rem.smsConsent,
+              sessionId: data.sessionId || '',
               items,
               location: pickupLocation || '',
             }),
@@ -1966,7 +2008,7 @@ async function checkout(deliveryMethod, pickupLocation, pickupContact) {
     } else if (data.cancelled) {
       btn.textContent = original;
       btn.disabled = false;
-      handleCancelledCartLink(cartLinkToken, data.error);
+      handleCancelledCartLink(cartLinkToken, data.error, data.expired);
       return;
     } else {
       throw new Error(data.error || 'Unknown error');
@@ -2050,13 +2092,13 @@ function openAdminSubDeliveryModal() {
   };
   const _adminSubIsSubscription = new Set(['bread-box', 'harvest-subscription', 'farm-box']).has(meta.token);
   document.getElementById('dm-delivery').onclick = () => {
-    _openDeliveryStep2((addr, fee, delivPromo) => {
+    _openDeliveryStep2((addr, fee, delivPromo, contact) => {
       if (_adminSubIsSubscription) {
         checkoutSubscription('delivery', null, { address: addr, deliveryFeeCents: fee, deliveryPromoCode: delivPromo });
       } else {
-        checkout('delivery', null, { address: addr, deliveryFeeCents: fee, deliveryPromoCode: delivPromo });
+        checkout('delivery', null, { address: addr, deliveryFeeCents: fee, deliveryPromoCode: delivPromo, contact });
       }
-    });
+    }, !_adminSubIsSubscription);
   };
   document.getElementById('dm-cancel').onclick = closeDeliveryModal;
 }
@@ -2082,7 +2124,7 @@ function openOneTimeDeliveryChoice() {
   overlay.classList.add('open');
   updateDeliveryMinimumState();
   document.getElementById('dm-pickup').onclick = () => { closeDeliveryModal(); openPickupLocationModal((loc, contact) => checkout('pickup', loc, contact)); };
-  document.getElementById('dm-delivery').onclick = () => { _openDeliveryStep2((addr, fee, delivPromo) => checkout('delivery', null, { address: addr, deliveryFeeCents: fee, deliveryPromoCode: delivPromo })); };
+  document.getElementById('dm-delivery').onclick = () => { _openDeliveryStep2((addr, fee, delivPromo, contact) => checkout('delivery', null, { address: addr, deliveryFeeCents: fee, deliveryPromoCode: delivPromo, contact }), true); };
   document.getElementById('dm-cancel').onclick = closeDeliveryModal;
 }
 
@@ -2120,7 +2162,7 @@ async function checkoutSubscription(deliveryMethod, pickupLocation, pickupContac
     } else if (data.cancelled) {
       btn.textContent = `Subscribe — ${fmt(getMonthlyTotal())}/mo`;
       btn.disabled = false;
-      handleCancelledCartLink(cartSubLinkToken, data.error);
+      handleCancelledCartLink(cartSubLinkToken, data.error, data.expired);
     } else {
       throw new Error(data.error || 'Unknown error');
     }
@@ -2161,7 +2203,7 @@ async function checkoutCrypto() {
     } else if (data.cancelled) {
       btn.textContent = original;
       btn.disabled = false;
-      handleCancelledCartLink(localStorage.getItem('hoto-cart-link-token'), data.error);
+      handleCancelledCartLink(localStorage.getItem('hoto-cart-link-token'), data.error, data.expired);
     } else {
       throw new Error(data.error || 'Unknown error');
     }
@@ -2497,6 +2539,8 @@ function openPickupContactModal(location, onConfirm) {
     });
   }
 
+  const textConsent = mkTextConsent();
+
   const errMsg = document.createElement('p');
   errMsg.className = 'pickup-contact__error';
 
@@ -2514,12 +2558,15 @@ function openPickupContactModal(location, onConfirm) {
     if (!email)                { errMsg.textContent = 'Please enter your email address.'; return; }
     if (hasWorkshop && !name)  { errMsg.textContent = 'Please enter your full name.'; return; }
     if (hasWorkshop && !notes) { errMsg.textContent = 'Please list any allergies, or type None.'; return; }
+    if (!validEmail(email))    { errMsg.textContent = 'Please enter a valid email address.'; return; }
+    if (_digits(phone).length !== 10) { errMsg.textContent = 'Please enter a 10-digit phone number.'; return; }
     if (!commSelected.length)  { errMsg.textContent = 'Please select at least one contact method.'; return; }
     errMsg.textContent = '';
 
     overlay.remove();
     var _contact = { phone, email, street1: '', street2: '', city: '', state: '', zip: '', commPref: commSelected.join(','), name, notes };
-    localStorage.setItem('hoto-pickup-contact', JSON.stringify(_contact));
+    _contact.smsConsent = textConsent.box.checked;
+    saveContact({ phone, email, commPref: _contact.commPref, textOk: _contact.smsConsent ? _digits(phone) : '', ...(name ? { name } : {}) });
     onConfirm(_contact);
   }
 
@@ -2542,6 +2589,19 @@ function openPickupContactModal(location, onConfirm) {
     box.appendChild(mkLabel('Any allergies? If none, list None'));
     box.appendChild(notesInput);
   }
+  // Repeat customer: show what we have instead of asking again
+  if (!hasWorkshop && validEmail(_saved.email) && _digits(_saved.phone).length === 10 && commSelected.length) {
+    const asked = [...box.children].slice(2);
+    asked.forEach(e => { e.dataset.show = e.style.display; e.style.display = 'none'; });
+    const card = document.createElement('div');
+    card.id = 'pc-saved';
+    card.style.cssText = 'background:var(--color-cream,#F5F0E8);border-radius:8px;padding:12px 14px;margin-bottom:12px;font-size:0.85rem;line-height:1.5;text-align:left;';
+    fillSavedNotice(card, [_saved.name, _saved.email, _saved.phone, 'Contact by: ' + commSelected.join(', then ')],
+      () => { card.remove(); asked.forEach(e => { e.style.display = e.dataset.show; }); });
+    box.appendChild(card);
+  }
+  box.appendChild(textConsent.label);
+  box.appendChild(mkReminderNote());
   box.appendChild(errMsg);
   box.appendChild(continueBtn);
   overlay.appendChild(box);
@@ -3508,7 +3568,7 @@ function injectDeliveryModal() {
 
   const addrHeading = document.createElement('p');
   addrHeading.className = 'sub-prompt__heading';
-  addrHeading.textContent = 'Delivery Address';
+  addrHeading.textContent = 'Delivery Details';
 
   const INP_S = 'width:100%;box-sizing:border-box;padding:9px 11px;margin-bottom:8px;border:1px solid rgba(44,62,45,0.2);border-radius:8px;font-family:var(--font-sans);font-size:0.85rem;color:var(--color-green,#2C3E2D);';
 
@@ -3519,6 +3579,24 @@ function injectDeliveryModal() {
 
   const addrStreet = document.createElement('input');
   addrStreet.id = 'dm-addr-street'; addrStreet.placeholder = 'Street address'; addrStreet.style.cssText = INP_S;
+  addrStreet.autocomplete = 'address-line1';
+  // Contact fields: shown for one-time orders, so payment doesn't ask for them again
+  const mkContact = (id, type, ph, ac) => {
+    const i = document.createElement('input');
+    i.id = id; i.type = type; i.placeholder = ph; i.autocomplete = ac; i.style.cssText = INP_S;
+    i.setAttribute('aria-label', ph);
+    return i;
+  };
+  const contactWrap = document.createElement('div');
+  contactWrap.id = 'dm-contact';
+  contactWrap.appendChild(mkContact('dm-name',  'text',  'Full name', 'name'));
+  contactWrap.appendChild(mkContact('dm-email', 'email', 'Email', 'email'));
+  contactWrap.appendChild(mkContact('dm-phone', 'tel',   'Phone', 'tel'));
+  const addrStreet2 = mkContact('dm-addr-street2', 'text', 'Apt, suite, gate code (optional)', 'address-line2');
+  const fieldsWrap = document.createElement('div');
+  fieldsWrap.id = 'dm-fields';
+  const consentWrap = document.createElement('div');
+  consentWrap.id = 'dm-consent-wrap';
   const addrCity = document.createElement('input');
   addrCity.id = 'dm-addr-city'; addrCity.placeholder = 'City'; addrCity.style.cssText = INP_S;
 
@@ -3598,11 +3676,15 @@ function injectDeliveryModal() {
 
   step2.appendChild(addrHeading);
   step2.appendChild(savedNotice);
-  step2.appendChild(addrStreet);
-  step2.appendChild(addrCity);
-  step2.appendChild(addrRow2);
+  fieldsWrap.appendChild(contactWrap);
+  fieldsWrap.appendChild(addrStreet);
+  fieldsWrap.appendChild(addrStreet2);
+  fieldsWrap.appendChild(addrCity);
+  fieldsWrap.appendChild(addrRow2);
+  step2.appendChild(fieldsWrap);
   step2.appendChild(delivPromoRow);
   step2.appendChild(delivPromoMsg);
+  step2.appendChild(consentWrap);
   step2.appendChild(addrErrMsg);
   step2.appendChild(addrActions);
 
@@ -3657,7 +3739,28 @@ function injectDeliveryModal() {
   addBackdropClose(overlay, () => closeDeliveryModal());
 }
 
-function _openDeliveryStep2(onConfirm) {
+// "Welcome back" card with the saved details and a way to change them
+function fillSavedNotice(box, lines, onChange) {
+  box.textContent = '';
+  const hi = document.createElement('strong');
+  hi.textContent = 'Welcome back! We saved your details:';
+  box.appendChild(hi);
+  lines.filter(Boolean).forEach(t => {
+    const d = document.createElement('div');
+    d.style.cssText = 'margin-top:4px;overflow-wrap:anywhere;';
+    d.textContent = t;
+    box.appendChild(d);
+  });
+  const ch = document.createElement('button');
+  ch.type = 'button';
+  ch.className = 'saved-details-change';
+  ch.textContent = 'Change or not you?';
+  ch.style.cssText = 'margin-top:8px;padding:6px 0;background:none;border:0;color:var(--color-rust,#8B3A2A);text-decoration:underline;font:inherit;cursor:pointer;';
+  ch.onclick = onChange;
+  box.appendChild(ch);
+}
+
+function _openDeliveryStep2(onConfirm, askContact) {
   const step1 = document.getElementById('dm-step1');
   const step2 = document.getElementById('dm-step2');
   if (!step2) return;
@@ -3672,15 +3775,38 @@ function _openDeliveryStep2(onConfirm) {
   // Pre-fill from localStorage if saved
   const saved = (() => { try { return JSON.parse(localStorage.getItem('hoto-delivery-address') || 'null'); } catch { return null; } })();
   const notice = document.getElementById('dm-saved-addr-notice');
+  const el = id => document.getElementById(id);
+  const me = getSavedContact();
   if (saved && saved.street) {
-    notice.style.display = 'block';
-    notice.textContent = '📍 Using saved address: ' + saved.street + ', ' + saved.city + ', ' + saved.state + ' ' + saved.zip + ' — update below to change.';
-    document.getElementById('dm-addr-street').value = saved.street || '';
-    document.getElementById('dm-addr-city').value   = saved.city   || '';
-    document.getElementById('dm-addr-state').value  = saved.state  || '';
-    document.getElementById('dm-addr-zip').value    = saved.zip    || '';
-  } else {
-    notice.style.display = 'none';
+    el('dm-addr-street').value  = saved.street  || '';
+    el('dm-addr-street2').value = saved.street2 || '';
+    el('dm-addr-city').value    = saved.city    || '';
+    el('dm-addr-state').value   = saved.state   || '';
+    el('dm-addr-zip').value     = saved.zip     || '';
+  }
+  el('dm-name').value  = me.name  || '';
+  el('dm-email').value = me.email || '';
+  el('dm-phone').value = me.phone || '';
+  el('dm-contact').style.display = askContact ? 'block' : 'none';
+  const consentWrap = el('dm-consent-wrap');
+  consentWrap.textContent = '';
+  let textConsent = null;
+  if (askContact) {
+    textConsent = mkTextConsent('dm-text-consent');
+    consentWrap.appendChild(textConsent.label);
+    consentWrap.appendChild(mkReminderNote());
+  }
+
+  // Repeat customer with everything saved: show it, don't ask again
+  const allSaved = saved && saved.street && saved.city && saved.state && saved.zip
+    && (!askContact || (me.name && validEmail(me.email) && _digits(me.phone).length === 10));
+  el('dm-fields').style.display = allSaved ? 'none' : 'block';
+  notice.style.display = allSaved ? 'block' : 'none';
+  if (allSaved) {
+    fillSavedNotice(notice, [
+      ...(askContact ? [me.name, me.email + ' · ' + me.phone] : []),
+      [saved.street, saved.street2, saved.city, saved.state + ' ' + saved.zip].filter(Boolean).join(', '),
+    ], () => { notice.style.display = 'none'; el('dm-fields').style.display = 'block'; });
   }
 
   confirmBtn.onclick = async () => {
@@ -3692,10 +3818,19 @@ function _openDeliveryStep2(onConfirm) {
     if (!street || !city || !state || !zip) {
       errEl.textContent = 'Please fill in all address fields.'; errEl.style.display = 'block'; return;
     }
+    let contact = null;
+    if (askContact) {
+      contact = { name: el('dm-name').value.trim(), email: el('dm-email').value.trim(), phone: el('dm-phone').value.trim(), smsConsent: textConsent.box.checked };
+      const problem = !contact.name ? 'Please enter your name.'
+        : !validEmail(contact.email) ? 'Please enter a valid email address.'
+        : _digits(contact.phone).length !== 10 ? 'Please enter a 10-digit phone number.' : '';
+      if (problem) { errEl.textContent = problem; errEl.style.display = 'block'; return; }
+      saveContact({ name: contact.name, email: contact.email, phone: contact.phone, textOk: contact.smsConsent ? _digits(contact.phone) : '' });
+    }
     errEl.style.display = 'none';
     confirmBtn.textContent = 'Proceeding to checkout…'; confirmBtn.disabled = true;
 
-    const address = { street, city, state, zip };
+    const address = { street, street2: el('dm-addr-street2').value.trim(), city, state, zip };
     localStorage.setItem('hoto-delivery-address', JSON.stringify(address));
     // Capture promo BEFORE closeDeliveryModal resets _validatedDeliveryPromo
     const capturedPromo = _validatedDeliveryPromo || null;
@@ -3776,13 +3911,13 @@ function _openDeliveryStep2(onConfirm) {
         r3confirm.disabled = true;
         r3confirm.textContent = 'Going to checkout…';
         closeDeliveryModal();
-        try { await onConfirm(address, feeCents, capturedPromo); }
+        try { await onConfirm(address, feeCents, capturedPromo, contact); }
         catch (_) { r3confirm.disabled = false; r3confirm.textContent = 'Continue to Checkout →'; }
       };
     } else {
       // Fallback if step3 missing from DOM
       closeDeliveryModal();
-      try { await onConfirm(address, feeCents, capturedPromo); }
+      try { await onConfirm(address, feeCents, capturedPromo, contact); }
       catch (err) { confirmBtn.disabled = false; confirmBtn.textContent = 'Continue to Checkout →'; }
     }
   };
@@ -3830,7 +3965,7 @@ async function subscribe(subId, name, price, deliveryMethod, pickupLocation, swa
       window.location.href = data.url;
     } else if (data.cancelled) {
       if (btn) { btn.textContent = original; btn.disabled = false; }
-      handleCancelledCartLink(subId, data.error);
+      handleCancelledCartLink(subId, data.error, data.expired);
       return;
     } else {
       throw new Error(data.error || 'Unknown error');
@@ -3845,7 +3980,7 @@ async function subscribe(subId, name, price, deliveryMethod, pickupLocation, swa
 
 // A cart link the farm cancelled: empty the cart it filled (if it's still
 // in this browser) and tell the customer the link is no longer active.
-function handleCancelledCartLink(token, message) {
+function handleCancelledCartLink(token, message, expired) {
   var linkToken = localStorage.getItem('hoto-cart-link-token');
   var sub = getAdminSub();
   var fromThisLink = !token || linkToken === token || (sub && sub.token === token);
@@ -3867,14 +4002,26 @@ function handleCancelledCartLink(token, message) {
   var box = document.createElement('div');
   box.style.cssText = 'background:#fffdf7;max-width:420px;width:100%;border-radius:14px;padding:28px 26px;text-align:center;font-family:inherit;color:#2d3a2d;box-shadow:0 12px 40px rgba(0,0,0,.25);';
   var h = document.createElement('h3');
-  h.textContent = 'This Link is no longer active.';
-  h.style.cssText = 'margin:0 0 20px;font-size:1.25rem;';
+  h.textContent = expired ? 'This cart flew the coop 🐔' : 'This Link is no longer active.';
+  h.style.cssText = 'margin:0 0 ' + (expired ? '12px' : '20px') + ';font-size:1.25rem;';
+  var p = null;
+  if (expired) {
+    p = document.createElement('p');
+    p.style.cssText = 'margin:0 0 22px;line-height:1.55;';
+    var mail = document.createElement('a');
+    mail.href = 'mailto:operations@heartoftexasorganics.com?subject=' + encodeURIComponent('Please reactivate my cart link');
+    mail.textContent = 'operations@heartoftexasorganics.com';
+    mail.style.cssText = 'color:#2f5d3a;font-weight:600;display:inline-block;font-size:0.92em;white-space:nowrap;';
+    p.appendChild(document.createTextNode('Your order link waited 72 hours, and the hens got restless. Feel free to browse our offerings or contact '));
+    p.appendChild(mail);
+    p.appendChild(document.createTextNode(' to reactivate your cart link.'));
+  }
   var b = document.createElement('button');
   b.type = 'button';
   b.textContent = 'OK';
   b.style.cssText = 'background:#2f5d3a;color:#fff;border:none;border-radius:8px;padding:10px 28px;font-size:1rem;cursor:pointer;';
   b.onclick = function() { ov.parentNode.removeChild(ov); };
-  box.appendChild(h); box.appendChild(b);
+  box.appendChild(h); if (p) box.appendChild(p); box.appendChild(b);
   ov.appendChild(box);
   (document.body || document.documentElement).appendChild(ov);
 }
@@ -3886,7 +4033,7 @@ function handleCancelledCartLink(token, message) {
   if (!rc) return;
   fetch('/api/restore-cart?token=' + encodeURIComponent(rc))
     .then(function(r) {
-      if (r.status === 410) return r.json().then(function(j) { return { _cancelled: true, error: j && j.error }; });
+      if (r.status === 410) return r.json().then(function(j) { return { _cancelled: true, error: j && j.error, expired: !!(j && j.expired) }; });
       return r.ok ? r.json() : null;
     })
     .then(function(d) {
@@ -3894,7 +4041,7 @@ function handleCancelledCartLink(token, message) {
         var url0 = new URL(window.location.href);
         url0.searchParams.delete('rc');
         window.history.replaceState({}, '', url0.toString());
-        var show = function() { handleCancelledCartLink(rc, d.error); };
+        var show = function() { handleCancelledCartLink(rc, d.error, d.expired); };
         if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show); else show();
         return;
       }

@@ -70,6 +70,8 @@ async function sheetsRecordCustomer({ name, email, phone, source, items = [], to
   return true;
 }
 
+const cartFollowups = require('./cart-followups');
+
 // Twilio — loads only when credentials are configured
 let twilioClient = null;
 if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN) {
@@ -319,7 +321,7 @@ function lineItemsHtml(items) {
   return `<table style="border-collapse:collapse;width:100%;max-width:500px;margin:16px 0;">
     ${items.map(li => `
       <tr>
-        <td style="padding:8px 16px 8px 0;border-bottom:1px solid #eee;">${li.description}</td>
+        <td style="padding:8px 16px 8px 0;border-bottom:1px solid #eee;">${escHtml(li.description)}</td>
         <td style="padding:8px 0;border-bottom:1px solid #eee;text-align:right;">
           ${li.quantity} &times; ${formatMoney(li.price?.unit_amount)}
         </td>
@@ -597,9 +599,32 @@ async function setPendingCartDB(token, data) {
   );
 }
 async function updatePendingCartDB(token, updates) {
+  const pg = getPcPool();
+  if (pg) {   // merge in one step so two updates at once can't undo each other
+    await pg.query('UPDATE pending_carts SET data = data || $2::jsonb WHERE token = $1', [token, JSON.stringify(updates)]);
+    return;
+  }
   const existing = await getPendingCartDB(token);
   if (!existing) return;
   await setPendingCartDB(token, { ...existing, ...updates });
+}
+
+// An order was paid: close its cart link, plus any saved cart from the same
+// checkout, phone or email, so nobody who paid gets a reminder.
+async function markCartsPaid(session) {
+  const rcToken = session.metadata?.cart_link_token;
+  const phone   = normalizePhone(session.metadata?.pickup_phone || session.metadata?.customer_phone || '');
+  const emails  = [session.customer_details?.email, session.metadata?.pickup_email]
+    .filter(Boolean).map(e => String(e).trim().toLowerCase());
+  const carts = await readPendingCartsDB();
+  const hits = Object.keys(carts).filter(k => {
+    const c = carts[k];
+    if (c.completed) return false;
+    if (k === rcToken || (c.checkoutSessionId && c.checkoutSessionId === session.id)) return true;
+    if (rcToken && c.adminCreated) return false;   // paid through one link: leave their other links alone
+    return (phone && normalizePhone(c.phone) === phone) || (c.email && emails.includes(String(c.email).trim().toLowerCase()));
+  });
+  await Promise.all(hits.map(k => updatePendingCartDB(k, { completed: true, completedAt: new Date().toISOString() })));
 }
 async function deletePendingCartDB(token) {
   const pg = getPcPool();
@@ -615,10 +640,34 @@ async function deletePendingCartDB(token) {
 // A cart link the farm cancelled (order called off, nothing collected).
 // It stays in the admin list for the record but can't be opened or paid.
 const CART_LINK_CANCELLED_MSG = 'This Link is no longer active.';
-async function isCartLinkCancelled(token) {
-  if (!token || typeof token !== 'string') return false;
-  const cart = await getPendingCartDB(token);
-  return !!(cart && cart.cancelled);
+const CART_LINK_EXPIRED_MSG   = 'Your order link waited 72 hours, and the hens got restless.';
+// Unpaid cart links the farm sent expire on their own 72 hours after they
+// were last emailed (or created, if never emailed), or reactivated.
+// Links already out when this first runs get 72 hours from that moment
+// (saved once by loadCartFollowupState, see CART FOLLOW-UPS below).
+const CART_LINK_EXPIRY_MS = 72 * 60 * 60 * 1000;
+let cartFollowupLaunch    = Date.now();
+function cartLinkExpiresAt(cart) {
+  if (!cart || !cart.adminCreated || cart.isPhoneOrder || cart.completed || cart.cancelled) return null;
+  const times = [cartFollowupLaunch, Date.parse(cart.createdAt), Date.parse(cart.reactivatedAt)];
+  (cart.sentHistory || []).forEach(h => times.push(Date.parse(h.sentAt)));
+  const start = Math.max(...times.filter(t => Number.isFinite(t)));
+  return start + CART_LINK_EXPIRY_MS;
+}
+function isCartLinkExpired(cart) {
+  const at = cartLinkExpiresAt(cart);
+  return at != null && Date.now() >= at;
+}
+// The reason a cart link can't be used right now, or null if it's fine.
+function cartLinkBlock(cart) {
+  if (!cart) return null;
+  if (cart.cancelled) return { error: CART_LINK_CANCELLED_MSG, cancelled: true };
+  if (isCartLinkExpired(cart)) return { error: CART_LINK_EXPIRED_MSG, cancelled: true, expired: true };
+  return null;
+}
+async function cartLinkBlockForToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  return cartLinkBlock(await getPendingCartDB(token));
 }
 
 async function readOrdersDB() {
@@ -685,30 +734,6 @@ function normalizePhone(raw) {
 }
 
 const SITE_URL_BASE = process.env.SITE_URL || 'https://www.heartoftexasorganics.com';
-
-const SMS_MESSAGES = [
-  // reminder 0 — 1 hour
-  (cart) => `Hey! 🌾 Your Heart of Texas cart is waiting — ${cart.itemSummary} and more, made fresh with zero shortcuts. You're SO close to something real! Grab it here: ${SITE_URL_BASE}/offerings.html?rc=${cart.token} · Reply STOP to opt out`,
-  // reminder 1 — 4 hours
-  (cart) => `Psst... 🍞✨ Those ${cart.itemSummary} in your Heart of Texas cart won't bake themselves! Real food, raised right here in Texas — finish your order before the batch is gone: ${SITE_URL_BASE}/offerings.html?rc=${cart.token} · Reply STOP to opt out`,
-  // reminder 2 — 24 hours
-  (cart) => `Last nudge, we promise! 🌻 Your Heart of Texas goodies are still waiting. Handmade, farm-fresh, no shortcuts EVER — but they do go fast. Don't miss out: ${SITE_URL_BASE}/offerings.html?rc=${cart.token} · Reply STOP to opt out`,
-];
-
-async function sendAbandonedCartSMS(cart, reminderIndex) {
-  if (!twilioClient || !process.env.TWILIO_FROM_NUMBER) return false;
-  const to = cart.phone;
-  if (!to) return false;
-  const body = SMS_MESSAGES[reminderIndex](cart);
-  try {
-    await twilioClient.messages.create({ to, from: process.env.TWILIO_FROM_NUMBER, body });
-    console.log(`[SMS] Reminder ${reminderIndex + 1} sent to ${to.slice(0,6)}***`);
-    return true;
-  } catch(e) {
-    console.warn('[SMS] Send failed:', e.message);
-    return false;
-  }
-}
 
 function fulfillmentBadge(status) {
   const map = {
@@ -922,7 +947,7 @@ app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res)
           session.metadata?.delivery_zip,
         ].filter(Boolean).join(', ');
         const deliveryMiles = session.metadata?.delivery_miles || '';
-        const customerPhone = session.customer_details?.phone || '';
+        const customerPhone = session.customer_details?.phone || session.metadata?.customer_phone || '';
 
         // Local-delivery address as a structured object (mirrors Stripe shippingAddr shape)
         const deliveryAddrObj = session.metadata?.delivery_street ? {
@@ -1005,7 +1030,7 @@ app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res)
               <table style="width:100%;border-collapse:collapse;">
                 ${productItems.map(li => `
                 <tr>
-                  <td style="padding:12px 16px;border-bottom:1px solid #f0ebe0;color:#3d3d3d;">${li.description}</td>
+                  <td style="padding:12px 16px;border-bottom:1px solid #f0ebe0;color:#3d3d3d;">${escHtml(li.description)}</td>
                   <td style="padding:12px 16px;border-bottom:1px solid #f0ebe0;text-align:right;color:#3d3d3d;">×${li.quantity}</td>
                 </tr>`).join('')}
                 ${shippingItem ? `
@@ -1098,21 +1123,9 @@ app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res)
             await deductStockForOrder(items, session.id);
           }
 
-          // Mark the cart link as completed — try precise token match first, then email/phone
+          // Close the cart link / saved cart so reminders stop
           try {
-            const rcToken = session.metadata?.cart_link_token;
-            if (rcToken) {
-              await updatePendingCartDB(rcToken, { completed: true, completedAt: new Date().toISOString() });
-            } else {
-              const phone = normalizePhone(session.metadata?.pickup_phone || '');
-              const email = session.customer_details?.email || '';
-              const allCarts = await readPendingCartsDB();
-              await Promise.all(
-                Object.keys(allCarts)
-                  .filter(k => !allCarts[k].completed && (allCarts[k].phone === phone || allCarts[k].email === email))
-                  .map(k => updatePendingCartDB(k, { completed: true, completedAt: new Date().toISOString() }))
-              );
-            }
+            await markCartsPaid(session);
           } catch (e) { console.error('[cart-link complete]', e.message); }
 
           // Customer confirmation with PDF receipt
@@ -1224,21 +1237,9 @@ app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res)
           });
           await deductStockForOrder(items, session.id);
 
-          // Mark the cart link as completed — try precise token match first, then email/phone
+          // Close the cart link / saved cart so reminders stop
           try {
-            const rcToken = session.metadata?.cart_link_token;
-            if (rcToken) {
-              await updatePendingCartDB(rcToken, { completed: true, completedAt: new Date().toISOString() });
-            } else {
-              const phone = normalizePhone(session.metadata?.pickup_phone || '');
-              const email = session.customer_details?.email || '';
-              const allCarts = await readPendingCartsDB();
-              await Promise.all(
-                Object.keys(allCarts)
-                  .filter(k => !allCarts[k].completed && (allCarts[k].phone === phone || allCarts[k].email === email))
-                  .map(k => updatePendingCartDB(k, { completed: true, completedAt: new Date().toISOString() }))
-              );
-            }
+            await markCartsPaid(session);
           } catch (e) { console.error('[cart-link complete]', e.message); }
 
           // Customer confirmation (note: not shipped until ACH clears)
@@ -1457,6 +1458,21 @@ app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res)
 // =========================================
 
 app.use(express.json());
+
+// Item names go into emails and receipts, so no HTML and no web addresses, ever.
+function cleanItemName(v) {
+  return String(v ?? '').replace(/<[^>]*>/g, ' ').replace(/[<>\u0000-\u001f]/g, ' ')
+    .replace(/\b(?:https?:|www\.)\S*/gi, ' ')
+    .replace(/\S+\.(?:com|net|org|io|co|ru|xyz|info|biz|shop|site|online|top|link|app|dev|me|us)(?![a-z])\S*/gi, ' ')
+    .replace(/\s+/g, ' ').trim().slice(0, 200);
+}
+// Clean every submitted cart in one place: checkout, cart links, phone orders, saved carts.
+app.use((req, res, next) => {
+  if (req.body && Array.isArray(req.body.items)) {
+    for (const i of req.body.items) if (i && typeof i === 'object' && i.name != null) i.name = cleanItemName(i.name) || 'Item';
+  }
+  next();
+});
 
 app.use((req, res, next) => {
   if (/\.(css|js|html)$/.test(req.path) || req.path === '/' || !req.path.includes('.')) {
@@ -1882,6 +1898,10 @@ app.post('/admin/social-posts/:id/send-now', requireAdmin, async (req, res) => {
 // it PAID, adds it to Orders and takes 1 off the 'texas-faves-bundle' stock.
 // =========================================
 const TF_PRODUCT_ID = 'texas-faves-bundle';
+// The team page (texasfaves.com/sales) is for this one bundle only. Later
+// bundles must save their own bundleId, which keeps them off that page.
+// Sales from before bundleId existed are all this bundle.
+const isHolidayBundleSale = o => o.source === 'texasfaves' && (!o.bundleId || o.bundleId === TF_PRODUCT_ID);
 // Pickup choices on the texasfaves.com form (value → label shown everywhere)
 const TF_DELIVERY_CENTS = 1500;   // door delivery on Dec 17
 const TF_PICKUP = {
@@ -2037,7 +2057,7 @@ app.get('/api/texas-faves/sales', async (req, res) => {
   try {
     const orders = await readOrdersDB();
     const sales = Object.entries(orders)
-      .filter(([, o]) => o.source === 'texasfaves')
+      .filter(([, o]) => isHolidayBundleSale(o))
       .sort(([, a], [, b]) => new Date(b.created || 0) - new Date(a.created || 0))
       .map(([ref, o]) => ({
         ref,
@@ -2151,7 +2171,7 @@ app.post('/api/texas-faves/sales/add-sale', async (req, res) => {   // owner-onl
     const r = await db.adjustStock(TF_PRODUCT_ID, -qty);
     await db.addTransaction(TF_PRODUCT_ID, 'sale', -qty, null, key, 'Texas Faves in-person sale — ' + name, 'in person', r?.before, r?.after);
     await saveOrderDB(key, {
-      status: 'COMPLETED', source: 'texasfaves', total: amountCents,
+      status: 'COMPLETED', source: 'texasfaves', bundleId: TF_PRODUCT_ID, total: amountCents,
       items: [{ name: 'Texas Faves Holiday Bundle', qty }], paymentMethod: clean(b.payment, 40) || 'in person',
       created: new Date().toISOString(), customerName: name,
       deliveryMethod: 'pickup', pickupLocation: clean(b.pickup, 160) || 'Picked up in person',
@@ -2398,7 +2418,7 @@ async function handleTexasFavesPaid(session) {
 
   const heard = m.source + (m.source_detail ? ' — ' + m.source_detail : '');
   await saveOrderDB(session.payment_intent || ('sess_' + session.id), {
-    sessionId: session.id, status: 'READY_TO_SHIP', source: 'texasfaves',
+    sessionId: session.id, status: 'READY_TO_SHIP', source: 'texasfaves', bundleId: TF_PRODUCT_ID,
     total: session.amount_total, items: [{ name: 'Texas Faves Holiday Bundle', qty: 1 }],
     paymentMethod: 'card', created: new Date().toISOString(),
     customerName: name, customerEmail: email, customerPhone: m.phone || '',
@@ -2466,7 +2486,7 @@ app.use((req, res, next) => {
     p.split('/').some(seg => seg.startsWith('.')) ||              // .git, .env, .claude, .preview
     /\.(json|md|log|env|sql|sh|yml|yaml|lock)$/.test(p) ||        // data/config/notes
     /^\/[^/]+\.js$/.test(p) ||                                    // root-level .js = server code (site JS lives in /js/)
-    /^\/(node_modules|data|marketing)(\/|$)/.test(p) ||
+    /^\/(node_modules|data|marketing|test)(\/|$)/.test(p) ||
     /^\/(dockerfile|procfile)$/.test(p);
   if (blocked) return res.status(404).send('Not found');
   next();
@@ -2992,7 +3012,7 @@ app.delete('/admin/delivery-promos/:code', requireAdmin, async (req, res) => {
 app.post('/create-checkout-session', async (req, res) => {
   try {
     const { items, shipping, delivery_method, billing, gift, pickup_location, pickup_contact,
-            delivery_address, delivery_promo_code,
+            delivery_address, delivery_contact, delivery_promo_code,
             promo_code, promo_discount_cents, tax_rate_pct, free_gift_eligible,
             cart_link_token, workshop_details } = req.body;
     // delivery_fee_cents from client is intentionally not destructured — fee is always
@@ -3000,9 +3020,8 @@ app.post('/create-checkout-session', async (req, res) => {
     const origin = `${req.protocol}://${req.get('host')}`;
     let isShip = delivery_method !== 'pickup';
 
-    if (cart_link_token && await isCartLinkCancelled(cart_link_token)) {
-      return res.status(410).json({ error: CART_LINK_CANCELLED_MSG, cancelled: true });
-    }
+    const linkBlock = await cartLinkBlockForToken(cart_link_token);
+    if (linkBlock) return res.status(410).json(linkBlock);
 
     // Thanksgiving hen/rooster reservations aren't open yet
     // — except through an admin-created cart link, so they can be sold one-on-one
@@ -3238,10 +3257,22 @@ app.post('/create-checkout-session', async (req, res) => {
     const metadata = { delivery_method: delivery_method || 'ship' };
     if (items.some(i => i.id === 'addon-hen-smoke-request')) metadata.hen_smoke_request = 'yes — price TBD, see Customer Leads';
     if (delivery_address) {
-      metadata.delivery_street = (delivery_address.street || '').slice(0, 200);
+      metadata.delivery_street = [delivery_address.street, delivery_address.street2].filter(Boolean).join(', ').slice(0, 200);
       metadata.delivery_city   = (delivery_address.city   || '').slice(0, 100);
       metadata.delivery_state  = (delivery_address.state  || '').slice(0, 10);
       metadata.delivery_zip    = (delivery_address.zip    || '').slice(0, 10);
+    }
+    // Delivery shoppers give name, email, phone and address on our own screen
+    const dc = delivery_method === 'delivery' && delivery_contact && typeof delivery_contact === 'object' ? {
+      name:  String(delivery_contact.name  || '').trim().slice(0, 200),
+      email: String(delivery_contact.email || '').trim().slice(0, 200),
+      phone: normalizePhone(delivery_contact.phone),
+    } : null;
+    const haveDeliveryDetails = !!(dc && dc.name && dc.phone && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dc.email)
+      && delivery_address?.street && delivery_address.city && delivery_address.state && delivery_address.zip);
+    if (haveDeliveryDetails) {
+      metadata.customer_name  = dc.name;
+      metadata.customer_phone = dc.phone;
     }
     if (pickup_location) metadata.pickup_location = pickup_location;
     if (pickup_contact) {
@@ -3290,7 +3321,9 @@ app.post('/create-checkout-session', async (req, res) => {
       metadata,
     };
 
-    if (isShip) {
+    if (haveDeliveryDetails) {
+      sessionParams.customer_email = dc.email;   // already asked: payment page only needs the card
+    } else if (isShip) {
       sessionParams.shipping_address_collection = { allowed_countries: ['US'] };
       sessionParams.phone_number_collection     = { enabled: true };
     }
@@ -3340,7 +3373,7 @@ app.post('/create-checkout-session', async (req, res) => {
     }
 
     const session = await stripe.checkout.sessions.create(sessionParams);
-    res.json({ url: session.url });
+    res.json({ url: session.url, sessionId: session.id });
   } catch (err) {
     console.error('Checkout error:', err.message);
     res.status(500).json({ error: err.message });
@@ -3531,9 +3564,8 @@ app.post('/create-subscription-session', async (req, res) => {
     const origin = `${req.protocol}://${req.get('host')}`;
     const isShip = delivery_method !== 'pickup';
 
-    if (cart_link_token && await isCartLinkCancelled(cart_link_token)) {
-      return res.status(410).json({ error: CART_LINK_CANCELLED_MSG, cancelled: true });
-    }
+    const linkBlock = await cartLinkBlockForToken(cart_link_token);
+    if (linkBlock) return res.status(410).json(linkBlock);
 
     const subMeta = { delivery_method: delivery_method || 'ship' };
     if (pickup_location) subMeta.pickup_location = pickup_location;
@@ -3577,9 +3609,8 @@ app.post('/create-cart-subscription', async (req, res) => {
   try {
     const { items, delivery_method, pickup_location } = req.body;
     const origin = `${req.protocol}://${req.get('host')}`;
-    if (req.body.cart_link_token && await isCartLinkCancelled(req.body.cart_link_token)) {
-      return res.status(410).json({ error: CART_LINK_CANCELLED_MSG, cancelled: true });
-    }
+    const linkBlock = await cartLinkBlockForToken(req.body.cart_link_token);
+    if (linkBlock) return res.status(410).json(linkBlock);
     if (!items?.length) return res.status(400).json({ error: 'No items' });
 
     const weeklyTotal   = items.reduce((s, i) => s + i.price * i.quantity, 0);
@@ -3675,9 +3706,8 @@ app.post('/create-crypto-session', async (req, res) => {
   try {
     const { items } = req.body;
     const origin = `${req.protocol}://${req.get('host')}`;
-    if (req.body.cart_link_token && await isCartLinkCancelled(req.body.cart_link_token)) {
-      return res.status(410).json({ error: CART_LINK_CANCELLED_MSG, cancelled: true });
-    }
+    const linkBlock = await cartLinkBlockForToken(req.body.cart_link_token);
+    if (linkBlock) return res.status(410).json(linkBlock);
 
     const totalCents  = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
     const description = items.map(i => `${i.quantity}× ${i.name}`).join(', ');
@@ -4266,6 +4296,7 @@ function formatCartNoteHtml(note) {
 // Builds the "your custom order is ready" email shared by send + resend
 // One item row for the cart-link email — free, on sale, or regular price
 function cartLinkEmailItemRow(i) {
+  i = { ...i, name: cleanItemName(i.name) };   // links saved before names were cleaned
   const qty = i.quantity || 1;
   if (i.free) return { name: i.name + ' (FREE)', qty: 'x' + qty, price: 'FREE' };
   if (i.regularPrice > i.price) {
@@ -4280,13 +4311,13 @@ function cartLinkEmailItemRow(i) {
 }
 
 function cartLinkEmailHtml({ name, note, items = [], total, discount, tax, cartUrl }) {
-  const greeting = name ? `Hi ${name},` : 'Hello,';
+  const greeting = name ? `Hi ${escHtml(name)},` : 'Hello,';
   const noteHtml  = formatCartNoteHtml(note);
   const noteBlock = noteHtml ? `<div style="margin:0 0 24px;">${noteHtml}</div>` : '';
 
   const itemRows = items.map(r =>
     `<tr>
-      <td style="padding:8px 12px;border-bottom:1px solid #e8e2d6;font-size:14px;color:#2C3E2D;">${r.name}</td>
+      <td style="padding:8px 12px;border-bottom:1px solid #e8e2d6;font-size:14px;color:#2C3E2D;">${escHtml(r.name)}</td>
       <td style="padding:8px 12px;border-bottom:1px solid #e8e2d6;font-size:14px;color:#888;text-align:center;">${r.qty}</td>
       <td style="padding:8px 12px;border-bottom:1px solid #e8e2d6;font-size:14px;color:#2C3E2D;text-align:right;">${r.price}</td>
     </tr>`
@@ -4384,7 +4415,7 @@ app.get('/admin/cart-links', requireAdmin, async (req, res) => {
     const carts = await readPendingCartsDB();
     const list = Object.values(carts)
       .filter(c => c.adminCreated && !c.isPhoneOrder)
-      .map(c => ({ ...c, url: `${siteUrl}/offerings.html?rc=${c.token}` }))
+      .map(c => ({ ...c, url: `${siteUrl}/offerings.html?rc=${c.token}`, expired: isCartLinkExpired(c), expiresAt: cartLinkExpiresAt(c) }))
       .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
     res.json(list);
   } catch (e) {
@@ -4566,7 +4597,7 @@ app.post('/admin/cart-links/:token/reactivate', requireAdmin, async (req, res) =
   try {
     const cart = await getPendingCartDB(req.params.token);
     if (!cart) return res.status(404).json({ error: 'Cart link not found' });
-    await updatePendingCartDB(req.params.token, { cancelled: false, cancelledAt: null });
+    await updatePendingCartDB(req.params.token, { cancelled: false, cancelledAt: null, reactivatedAt: new Date().toISOString() });
     res.json({ ok: true });
   } catch (e) {
     console.error('[cart-link reactivate]', e.message);
@@ -4598,6 +4629,11 @@ app.patch('/admin/cart-links/:token', requireAdmin, express.json(), async (req, 
       const t = parseFloat(req.body.taxRate) || 0;
       updates.taxRate = t > 0 ? t : 0;
     }
+    if (req.body.smsConsent !== undefined) {
+      updates.smsConsent = req.body.smsConsent
+        ? (cart.smsConsent || { at: new Date().toISOString(), source: 'recorded by the farm on the cart link form' }) : null;
+    }
+    if (updates.phone !== undefined && normalizePhone(updates.phone) !== normalizePhone(cart.phone) && !req.body.smsConsent) updates.smsConsent = null;
     await updatePendingCartDB(req.params.token, updates);
     res.json({ ok: true });
   } catch (e) {
@@ -4622,6 +4658,10 @@ app.post('/admin/cart-links/:token/duplicate', requireAdmin, async (req, res) =>
       completed:      false,
       cancelled:      false,
       cancelledAt:    null,
+      reactivatedAt:  null,
+      sentHistory:    [],
+      followUps:      null,
+      delinquentEmailSentAt: null,
     };
     await setPendingCartDB(token, newCart);
 
@@ -4765,8 +4805,8 @@ async function handlePhoneOrderSucceeded(pi) {
   await updatePendingCartDB(pi.id, { completed: true });
 
   // If this phone charge was completing a cart link the customer already had,
-  // close that cart link out too so it stops going out in abandoned-cart /
-  // delinquent-payment reminders — the order isn't left dangling as a separate,
+  // close that cart link out too so it stops going out in abandoned-cart
+  // reminders — the order isn't left dangling as a separate,
   // still-"unpaid" record.
   if (order.linkedCartToken) {
     try {
@@ -4790,7 +4830,7 @@ async function handlePhoneOrderSucceeded(pi) {
   }
 
   const itemLines = order.items.map(i =>
-    `<tr><td style="padding:6px 10px;border-bottom:1px solid #e8e2d6;">${i.name}</td>
+    `<tr><td style="padding:6px 10px;border-bottom:1px solid #e8e2d6;">${escHtml(i.name)}</td>
          <td style="padding:6px 10px;border-bottom:1px solid #e8e2d6;text-align:center;">x${i.quantity}</td></tr>`
   ).join('');
 
@@ -4860,7 +4900,7 @@ app.get('/admin/check', requireAdmin, (req, res) => {
 // --- Cart link builder ---
 app.post('/admin/create-cart-link', requireAdmin, express.json(), async (req, res) => {
   try {
-    const { items, note, subscription, subPrice, discount, taxRate, custName, custEmail, custPhone, custSource } = req.body || {};
+    const { items, note, subscription, subPrice, discount, taxRate, custName, custEmail, custPhone, custSource, smsConsent } = req.body || {};
     if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'items required' });
     if (subscription && (!subPrice || subPrice <= 0)) return res.status(400).json({ error: 'Monthly price required for subscription links' });
 
@@ -4874,6 +4914,7 @@ app.post('/admin/create-cart-link', requireAdmin, express.json(), async (req, re
       email:          custEmail || null,
       phone:          custPhone || null,
       source:         custSource || '',
+      smsConsent:     smsConsent && custPhone ? { at: new Date().toISOString(), source: 'recorded by the farm on the cart link form' } : null,
       items,
       itemSummary,
       subName,
@@ -5391,7 +5432,7 @@ async function performStripeSync(limit = 50) {
     const pickupZip       = session.metadata?.pickup_zip      || '';
     const pickupAddress   = [pickupStreet1, pickupStreet2, pickupCity, pickupState, pickupZip].filter(Boolean).join(', ');
     const pickupCommPref  = session.metadata?.pickup_comm     || '';
-    const customerName    = session.customer_details?.name  || 'Valued Customer';
+    const customerName    = session.metadata?.customer_name || session.customer_details?.name || 'Valued Customer';
     const customerEmail   = session.customer_details?.email || '';
     const shippingAddr    = session.shipping_details?.address;
     const isPaid          = session.payment_status === 'paid';
@@ -5420,6 +5461,13 @@ async function performStripeSync(limit = 50) {
         state:  shippingAddr.state,
         zip:    shippingAddr.postal_code,
         phone:  session.customer_details?.phone || '',
+      } : session.metadata?.delivery_street ? {   // delivery address from our own screen
+        name:   customerName,
+        street: session.metadata.delivery_street,
+        city:   session.metadata.delivery_city  || '',
+        state:  session.metadata.delivery_state || '',
+        zip:    session.metadata.delivery_zip   || '',
+        phone:  session.metadata.customer_phone || '',
       } : null,
       isGift,
       giftOccasion: session.metadata?.gift_occasion || '',
@@ -5489,41 +5537,61 @@ app.post('/admin/sync-from-stripe', requireAdmin, async (req, res) => {
 // ABANDONED CART — SAVE & RESTORE
 // =========================================
 
+const CART_TEXT_CONSENT = 'Text me a reminder if I leave items in my cart. One text per cart. Message and data rates may apply. Reply STOP to opt out. Not required to order.';
+const cartSaveHits = new Map();   // ip → { count, resetAt }: this endpoint is public and leads to emails
 app.post('/api/save-pending-cart', express.json(), async (req, res) => {
   try {
-    const { phone, email, items, location } = req.body || {};
-    const normalized = normalizePhone(phone);
-    if (!normalized && !email) return res.status(400).json({ error: 'phone or email required' });
+    const now = Date.now();
+    const ip  = tfClientIp(req);
+    if (cartSaveHits.size > 1000) for (const [k, v] of cartSaveHits) if (now >= v.resetAt) cartSaveHits.delete(k);
+    const hit = cartSaveHits.get(ip);
+    if (!hit || now >= hit.resetAt) cartSaveHits.set(ip, { count: 1, resetAt: now + 3600 * 1000 });
+    else if (++hit.count > 15) return res.status(429).json({ error: 'Too many requests' });
 
-    const token = crypto.randomBytes(20).toString('hex');
-    const itemSummary = Array.isArray(items)
-      ? items.slice(0, 2).map(i => i.name).join(' & ') + (items.length > 2 ? ` (+${items.length - 2} more)` : '')
-      : 'your items';
+    const b = req.body || {};
+    const phone = normalizePhone(b.phone);
+    const rawEmail = String(b.email || '').trim().toLowerCase();
+    const email = rawEmail.length <= 200 && /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(rawEmail) ? rawEmail : null;
+    if (!phone && !email) return res.status(400).json({ error: 'phone or email required' });
 
+    // Item names end up in an email, so no HTML and no web addresses
+    const clean = v => cleanItemName(v).slice(0, 120);
+    const cents = v => Math.max(0, Math.min(1000000, Math.round(Number(v) || 0)));
+    const items = (Array.isArray(b.items) ? b.items : []).slice(0, 50).map(i => ({
+      id: String((i && i.id) || '').replace(/[^\w-]/g, '').slice(0, 80), name: clean(i && i.name),
+      price: cents(i && i.price), quantity: Math.max(1, Math.min(99, parseInt(i && i.quantity, 10) || 1)),
+      taxable: !!(i && i.taxable), ...(i && i.free ? { free: true } : {}),
+      ...(i && i.regularPrice ? { regularPrice: cents(i.regularPrice) } : {}),
+    })).filter(i => i.name);
+    if (!items.length) return res.status(400).json({ error: 'items required' });
+
+    // Replace this shopper's older auto-saved cart. Never touches a cart link
+    // the farm made. If they were already being reminded, the new cart carries
+    // on from there instead of starting the reminders over.
     const carts = await readPendingCartsDB();
-
-    // Dedupe: remove older *auto-captured* pending cart from the same
-    // phone/email (this is just SMS-reminder bookkeeping for an abandoned
-    // checkout). Never touch an admin-created cart link this way — those
-    // are explicit work the admin did and must only go away if they mark
-    // it complete or delete it themselves.
+    let followUpStart = null, followUps = null;
     for (const k of Object.keys(carts)) {
-      if (!carts[k].adminCreated && !carts[k].completed && (carts[k].phone === normalized || carts[k].email === email)) {
-        await deletePendingCartDB(k);
+      const c = carts[k];
+      if (c.adminCreated || c.completed) continue;
+      if (!((phone && c.phone === phone) || (email && c.email === email))) continue;
+      const start = cartFollowups.startedAt(c);
+      if (start && now - start < CART_LINK_EXPIRY_MS && c.followUps && Object.keys(c.followUps.sent || {}).length) {
+        followUpStart = new Date(start).toISOString();
+        followUps = c.followUps;
       }
+      await deletePendingCartDB(k);
     }
 
+    const token = crypto.randomBytes(20).toString('hex');
+    const createdAt = new Date().toISOString();
     await setPendingCartDB(token, {
-      token,
-      phone:       normalized || null,
-      email:       email || null,
-      items:       items || [],
-      itemSummary,
-      location:    location || '',
-      createdAt:   new Date().toISOString(),
-      remindersSent: 0,
-      lastReminderAt: null,
-      completed:   false,
+      token, phone, email, items,
+      itemSummary: items.slice(0, 2).map(i => i.name).join(' & ') + (items.length > 2 ? ` (+${items.length - 2} more)` : ''),
+      location:    clean(b.location),
+      smsConsent:  b.smsConsent === true && phone ? { at: createdAt, source: 'checkout checkbox', wording: CART_TEXT_CONSENT } : null,
+      checkoutSessionId: /^cs_[\w]{10,200}$/.test(b.sessionId || '') ? b.sessionId : null,
+      createdAt, followUpStart, followUps,
+      completed: false,
     });
     res.json({ ok: true, token });
   } catch(e) {
@@ -5538,7 +5606,8 @@ app.get('/api/restore-cart', async (req, res) => {
     if (!token) return res.status(400).json({ error: 'token required' });
     const cart = await getPendingCartDB(token);
     if (!cart) return res.status(404).json({ error: 'Cart not found or expired' });
-    if (cart.cancelled) return res.status(410).json({ error: CART_LINK_CANCELLED_MSG, cancelled: true });
+    const linkBlock = cartLinkBlock(cart);
+    if (linkBlock) return res.status(410).json(linkBlock);
     res.json({
       ok:           true,
       items:        cart.items,
@@ -5555,86 +5624,171 @@ app.get('/api/restore-cart', async (req, res) => {
   }
 });
 
-// --- Delinquent (unpaid cart link) email settings — editable from the Cart
-// Links tab in inventory.html. The email reuses the same template as a
-// manually-sent cart link, just with this subject/body and an automatic
-// 48-hour trigger instead of an admin click.
-const DELINQUENT_EMAIL_FILE = path.join(__dirname, 'delinquent-email-settings.json');
-const DELINQUENT_EMAIL_DEFAULTS = {
-  enabled: false,
-  subject: "Still thinking it over? Your order's waiting",
-  body: "Just checking in — we noticed you haven't completed your order yet. Your cart is still saved and ready whenever you are. No rush, but we didn't want you to miss out.",
-};
-async function readDelinquentEmailSettings() {
-  return readJsonStore('delinquent_email_settings', DELINQUENT_EMAIL_FILE, DELINQUENT_EMAIL_DEFAULTS);
+// =========================================
+// CART FOLLOW-UPS — reminder emails and a text for unpaid carts
+// Timing rules and default wording live in cart-followups.js.
+// =========================================
+const FOLLOWUP_SETTINGS_FILE = path.join(__dirname, 'cart-followup-settings.json');
+const FOLLOWUP_STATE_FILE    = path.join(__dirname, 'cart-followup-state.json');
+const REMINDER_OPTOUT_FILE   = path.join(__dirname, 'reminder-optouts.json');
+const canTextCustomers = () => !!(twilioClient && process.env.TWILIO_FROM_NUMBER);
+const readFollowupSettings = async () => cartFollowups.mergeSettings(await readJsonStore('cart_followup_settings', FOLLOWUP_SETTINGS_FILE, {}));
+const readReminderOptouts  = async () => readJsonStore('reminder_optouts', REMINDER_OPTOUT_FILE, {});
+
+// First run ever: remember when this went live and make the key that signs
+// "stop reminders" links. Carts from before then are never messaged.
+let cartFollowupState = null;
+async function loadCartFollowupState() {
+  if (cartFollowupState) return cartFollowupState;
+  await ensureJsonStoresTable();
+  let st = await readJsonStore('cart_followup_state', FOLLOWUP_STATE_FILE, {});
+  if (!st.launchedAt || !st.secret) {
+    st = { launchedAt: new Date().toISOString(), secret: crypto.randomBytes(32).toString('hex') };
+    await writeJsonStore('cart_followup_state', FOLLOWUP_STATE_FILE, st);
+  }
+  cartFollowupLaunch = Date.parse(st.launchedAt);
+  cartFollowupState  = st;
+  return st;
 }
-async function writeDelinquentEmailSettings(data) {
-  return writeJsonStore('delinquent_email_settings', DELINQUENT_EMAIL_FILE, data);
+loadCartFollowupState().catch(e => console.error('[FollowUps] could not load state:', e.message));
+
+const reminderSig = (email, secret) => crypto.createHmac('sha256', secret).update('stop|' + email).digest('hex').slice(0, 40);
+async function addReminderOptout(key) {
+  const list = await readReminderOptouts();
+  await writeJsonStore('reminder_optouts', REMINDER_OPTOUT_FILE, { ...list, [key]: new Date().toISOString() });
 }
 
-app.get('/admin/delinquent-email-settings', requireAdmin, async (req, res) => {
-  res.json(await readDelinquentEmailSettings());
-});
+function followupEmailHtml(cart, step, settings, stopUrl) {
+  let body = settings[step].body;
+  const expires = cartLinkExpiresAt(cart);
+  if (step === 'email3' && expires) {
+    body += `\n\nYour link works until ${new Date(expires).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'long', hour: 'numeric', minute: '2-digit' })} Central. After that, it flies the coop.`;
+  }
+  return buildCartPreviewHtml(cart, body)
+    .replace('Your Farm Order is Ready 🌿', 'Your cart is still waiting 🌿')
+    .replace('Heart of Texas Organics · Dripping Springs, TX</p>', () =>
+      `Heart of Texas Organics · 100 Commons Rd Ste 7-121, Dripping Springs, TX 78620</p>
+          <p style="margin:6px 0 0;font-size:11px;color:#888;">You're getting this because you started an order with us. <a href="${stopUrl}" style="color:#8B4A2F;">Stop cart reminders</a></p>`);
+}
 
-app.put('/admin/delinquent-email-settings', requireAdmin, express.json(), async (req, res) => {
-  const { enabled, subject, body } = req.body || {};
-  const settings = {
-    enabled: !!enabled,
-    subject: (subject || '').trim() || DELINQUENT_EMAIL_DEFAULTS.subject,
-    body:    (body    || '').trim() || DELINQUENT_EMAIL_DEFAULTS.body,
-  };
-  await writeDelinquentEmailSettings(settings);
-  res.json({ ok: true, settings });
-});
+async function sendFollowup(cart, step, settings) {
+  const { secret } = await loadCartFollowupState();
+  if (step.channel === 'email') {
+    const email = String(cart.email).trim().toLowerCase();
+    const stopUrl = `${SITE_URL_BASE}/cart-reminders/stop?e=${Buffer.from(email).toString('base64url')}&s=${reminderSig(email, secret)}`;
+    await sendEmailTo(cart.email, settings[step.key].subject, followupEmailHtml(cart, step.key, settings, stopUrl));
+    return;
+  }
+  const to = normalizePhone(cart.phone);
+  try {
+    await twilioClient.messages.create({ to, from: process.env.TWILIO_FROM_NUMBER,
+      body: `${settings.text1.body} ${SITE_URL_BASE}/offerings.html?rc=${cart.token} Reply STOP to opt out` });
+  } catch (e) {
+    if (e.code === 21610) await addReminderOptout('phone:' + to);   // they already replied STOP
+    throw e;
+  }
+}
 
-// Cron: every 30 minutes — SMS reminders for abandoned carts, and a one-time
-// delinquent email 48 hours after a cart link goes unpaid (if enabled above).
-if (cron) {
-  cron.schedule('*/30 * * * *', async () => {
-    const now = Date.now();
+let followupsRunning = false;
+async function runCartFollowups(now = Date.now()) {
+  if (followupsRunning) return 0;
+  followupsRunning = true;
+  let count = 0;
+  try {
+    const state    = await loadCartFollowupState();
+    const settings = await readFollowupSettings();
+    const optouts  = await readReminderOptouts();
+    const ctx = {
+      now, launch: Date.parse(state.launchedAt), settings, canText: canTextCustomers(),
+      optedOut: (c, ch) => ch === 'email' ? !!optouts['email:' + String(c.email).trim().toLowerCase()] : !!optouts['phone:' + normalizePhone(c.phone)],
+    };
+    const contacted = new Set();   // one message per person per run, even with several carts
     const carts = await readPendingCartsDB();
-    const delinquentSettings = await readDelinquentEmailSettings();
-
-    // SMS reminder schedule (ms after createdAt)
-    const schedule = [
-      60 * 60 * 1000,       // 1 hour  → reminder 0
-      4  * 60 * 60 * 1000,  // 4 hours → reminder 1
-      24 * 60 * 60 * 1000,  // 24 hours → reminder 2
-    ];
-
     for (const token of Object.keys(carts)) {
-      const cart = carts[token];
-      if (cart.completed || cart.cancelled) continue;
-      const age = now - new Date(cart.createdAt).getTime();
-
-      if (twilioClient && cart.phone && (cart.remindersSent || 0) < SMS_MESSAGES.length) {
-        const threshold = schedule[cart.remindersSent || 0];
-        if (age >= threshold) {
-          const sent = await sendAbandonedCartSMS(cart, cart.remindersSent || 0);
-          if (sent) {
-            await updatePendingCartDB(token, {
-              remindersSent:  (cart.remindersSent || 0) + 1,
-              lastReminderAt: new Date().toISOString(),
-            });
-          }
-        }
-      }
-
-      if (delinquentSettings.enabled && cart.email && !cart.delinquentEmailSentAt && age >= 48 * 60 * 60 * 1000) {
-        try {
-          const html = buildCartPreviewHtml(cart, delinquentSettings.body);
-          await sendEmailTo(cart.email, delinquentSettings.subject, html);
-          await updatePendingCartDB(token, { delinquentEmailSentAt: new Date().toISOString() });
-        } catch (e) {
-          console.warn('[DelinquentEmail] send failed for', token, e.message);
-        }
+      if (!cartFollowups.nextStep(carts[token], ctx)) continue;
+      const cart = await getPendingCartDB(token);   // re-check: they may have just paid
+      const step = cart && cartFollowups.nextStep(cart, ctx);
+      if (!step || (cart.adminCreated && isCartLinkExpired(cart))) continue;
+      const person = step.channel === 'email' ? String(cart.email).trim().toLowerCase() : normalizePhone(cart.phone);
+      if (!person || contacted.has(person)) continue;
+      contacted.add(person);
+      // Save first, then send, so a restart can never send the same one twice
+      const sent = cartFollowups.sentFor(cart, step.start);
+      await updatePendingCartDB(token, { followUps: { start: step.start, sent: { ...sent, [step.key]: new Date(now).toISOString() } } });
+      try {
+        await sendFollowup(cart, step, settings);
+        count++;
+      } catch (e) {
+        console.warn(`[FollowUps] ${step.key} failed:`, e.message);
+        await updatePendingCartDB(token, { followUps: { start: step.start, sent: { ...sent, [step.key]: 'failed' } } });
       }
     }
+  } finally { followupsRunning = false; }
+  return count;
+}
 
-    // No time-based cleanup — a pending cart (cart link or otherwise) only
-    // ever goes away when it's marked complete or an admin deletes it.
-  });
-  console.log('[Cron] Abandoned cart SMS + delinquent email scheduler running');
+app.get('/admin/cart-followups', requireAdmin, async (req, res) => {
+  try {
+    const carts = Object.values(await readPendingCartsDB()).filter(c => !c.isPhoneOrder);
+    const sentKeys = c => Object.entries((c.followUps && c.followUps.sent) || {}).filter(([, v]) => v !== 'failed').map(([k]) => k);
+    const reminded = carts.filter(c => sentKeys(c).length);
+    res.json({
+      settings: await readFollowupSettings(), textReady: canTextCustomers(),
+      stats: {
+        waiting:   carts.filter(c => cartFollowups.startedAt(c) != null && Date.now() - cartFollowups.startedAt(c) < CART_LINK_EXPIRY_MS).length,
+        reminded:  reminded.length,
+        recovered: reminded.filter(c => c.completed).length,
+      },
+    });
+  } catch (e) {
+    console.error('[FollowUps] settings:', e.message);
+    res.status(500).json({ error: 'Could not load follow-ups' });
+  }
+});
+
+app.put('/admin/cart-followups', requireAdmin, async (req, res) => {
+  try {
+    const settings = cartFollowups.mergeSettings(req.body);
+    await writeJsonStore('cart_followup_settings', FOLLOWUP_SETTINGS_FILE, settings);
+    res.json({ ok: true, settings });
+  } catch (e) {
+    console.error('[FollowUps] save:', e.message);
+    res.status(500).json({ error: 'Could not save' });
+  }
+});
+
+// "Stop cart reminders" link. Opening it only shows a button, because email
+// scanners open links by themselves.
+function reminderStopPage(inner) {
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Cart reminders</title></head>
+  <body style="margin:0;background:#F5F0E8;font-family:Georgia,serif;color:#2C3E2D;"><div style="max-width:420px;margin:12vh auto;padding:32px 24px;text-align:center;">${inner}</div></body></html>`;
+}
+async function reminderStopEmail(q) {
+  const { secret } = await loadCartFollowupState();
+  const email = Buffer.from(String(q.e || ''), 'base64url').toString();
+  const a = Buffer.from(String(q.s || '')), b = Buffer.from(reminderSig(email, secret));
+  return email && a.length === b.length && crypto.timingSafeEqual(a, b) ? email : null;
+}
+app.get('/cart-reminders/stop', async (req, res) => {
+  try {
+    if (!await reminderStopEmail(req.query)) return res.status(400).send(reminderStopPage('<h2>This link didn\'t work</h2><p>Reply to any of our emails and we\'ll take you off the list.</p>'));
+    res.send(reminderStopPage('<h2>Stop cart reminders?</h2><p>You\'ll still get receipts for anything you order.</p><form method="post"><button style="background:#2C3E2D;color:#F5F0E8;border:0;border-radius:8px;padding:14px 28px;font-size:16px;cursor:pointer;">Yes, stop reminders</button></form>'));
+  } catch (e) { console.error('[FollowUps] stop page:', e.message); res.status(500).send('Please try again.'); }
+});
+app.post('/cart-reminders/stop', async (req, res) => {
+  try {
+    const email = await reminderStopEmail(req.query);
+    if (!email) return res.status(400).send(reminderStopPage('<h2>This link didn\'t work</h2>'));
+    await addReminderOptout('email:' + email);
+    res.send(reminderStopPage('<h2>Done</h2><p>You won\'t get any more cart reminders.</p>'));
+  } catch (e) { console.error('[FollowUps] stop:', e.message); res.status(500).send('Please try again.'); }
+});
+
+if (cron) {
+  cron.schedule('*/15 * * * *', () => runCartFollowups()
+    .then(n => { if (n) console.log(`[FollowUps] sent ${n}`); })
+    .catch(e => console.error('[FollowUps] run failed:', e.message)));
+  console.log('[Cron] Cart follow-ups running every 15 minutes');
 }
 
 // --- Webhook health check ---

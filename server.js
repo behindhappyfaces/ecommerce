@@ -5604,7 +5604,10 @@ app.post('/api/save-pending-cart', express.json(), async (req, res) => {
       await updatePendingCartDB(k, { superseded: true });
     }
 
-    const token = crypto.randomBytes(20).toString('hex');
+    // One checkout always gets the same (unguessable) token, so saving it twice
+    // at the same moment still leaves one cart.
+    const { secret } = await loadCartFollowupState();
+    const token = crypto.createHmac('sha256', secret).update('cart|' + b.sessionId).digest('hex').slice(0, 40);
     const createdAt = new Date().toISOString();
     await setPendingCartDB(token, {
       token, phone, email, items,
@@ -5652,6 +5655,7 @@ app.get('/api/restore-cart', async (req, res) => {
 // =========================================
 const FOLLOWUP_SETTINGS_FILE = path.join(__dirname, 'cart-followup-settings.json');
 const FOLLOWUP_STATE_FILE    = path.join(__dirname, 'cart-followup-state.json');
+const REMINDER_LEDGER_FILE   = path.join(__dirname, 'reminder-ledger.json');
 const REMINDER_OPTOUT_FILE   = path.join(__dirname, 'reminder-optouts.json');
 const canTextCustomers = () => !!(twilioClient && process.env.TWILIO_FROM_NUMBER);
 const readFollowupSettings = async () => cartFollowups.mergeSettings(await readJsonStore('cart_followup_settings', FOLLOWUP_SETTINGS_FILE, {}));
@@ -5724,6 +5728,11 @@ async function runCartFollowups(now = Date.now()) {
       now, launch: Date.parse(state.launchedAt), settings, canText: canTextCustomers(),
       optedOut: (c, ch) => ch === 'email' ? !!optouts['email:' + String(c.email).trim().toLowerCase()] : !!optouts['phone:' + normalizePhone(c.phone)],
     };
+    // Who got which reminder in the last 72 hours. The real limit for carts saved
+    // by shoppers: each email or phone gets each reminder once, however many
+    // carts exist. Links the farm sends itself aren't limited by this.
+    const saved  = await readJsonStore('reminder_ledger', REMINDER_LEDGER_FILE, {});
+    const ledger = Object.fromEntries(Object.entries(saved).filter(([, at]) => now - at < CART_LINK_EXPIRY_MS));
     const contacted = new Set();   // one message per person per run, even with several carts
     const carts = await readPendingCartsDB();
     for (const token of Object.keys(carts)) {
@@ -5733,6 +5742,12 @@ async function runCartFollowups(now = Date.now()) {
       if (!step || (cart.adminCreated && isCartLinkExpired(cart))) continue;
       const person = step.channel === 'email' ? String(cart.email).trim().toLowerCase() : normalizePhone(cart.phone);
       if (!person || contacted.has(person)) continue;
+      const ledgerKey = step.key + '|' + person;
+      if (!cart.adminCreated) {
+        if (ledger[ledgerKey]) continue;
+        ledger[ledgerKey] = now;
+        await writeJsonStore('reminder_ledger', REMINDER_LEDGER_FILE, ledger);   // before sending; if this fails, nothing goes out
+      }
       contacted.add(person);
       // Save first, then send, so a restart can never send the same one twice
       const sent = cartFollowups.sentFor(cart, step.start);

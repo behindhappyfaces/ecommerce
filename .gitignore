@@ -11,3 +11,4 @@ data/
 cart-followup-settings.json
 cart-followup-state.json
 reminder-optouts.json
+reminder-ledger.json

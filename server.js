@@ -5567,8 +5567,10 @@ app.post('/api/save-pending-cart', express.json(), async (req, res) => {
     let session;
     try { session = await stripe.checkout.sessions.retrieve(b.sessionId); }
     catch { return res.status(400).json({ error: 'checkout session not found' }); }
-    const sessionEmail = session.customer_email || session.metadata?.pickup_email || session.customer_details?.email || '';
-    if (session.status !== 'open' || now / 1000 - (session.created || 0) > 3600 || String(sessionEmail).trim().toLowerCase() !== (email || '')) {
+    const sessionEmail = String(session.customer_email || session.metadata?.pickup_email || '').trim().toLowerCase();
+    const sessionPhone = normalizePhone(session.metadata?.pickup_phone || session.metadata?.customer_phone || '');
+    if (session.status !== 'open' || now / 1000 - (session.created || 0) > 3600
+        || !email || email !== sessionEmail || (phone && phone !== sessionPhone)) {
       return res.status(400).json({ error: 'checkout session does not match' });
     }
 
@@ -5583,21 +5585,23 @@ app.post('/api/save-pending-cart', express.json(), async (req, res) => {
     })).filter(i => i.name);
     if (!items.length) return res.status(400).json({ error: 'items required' });
 
-    // Replace this shopper's older auto-saved cart. Never touches a cart link
-    // the farm made. If they were already being reminded, the new cart carries
-    // on from there instead of starting the reminders over.
+    // This shopper's older auto-saved carts stop sending reminders, but their
+    // links keep working: a typed email doesn't prove whose it is, so it must
+    // never delete anything. If reminders already started, the new cart carries
+    // on from there, so one address can't be sent more than one set in 72 hours.
     const carts = await readPendingCartsDB();
+    if (Object.values(carts).some(c => c.checkoutSessionId === b.sessionId)) return res.json({ ok: true });
     let followUpStart = null, followUps = null;
     for (const k of Object.keys(carts)) {
       const c = carts[k];
-      if (c.adminCreated || c.completed) continue;
+      if (c.adminCreated || c.completed || c.superseded) continue;
       if (!((phone && c.phone === phone) || (email && c.email === email))) continue;
       const start = cartFollowups.startedAt(c);
       if (start && now - start < CART_LINK_EXPIRY_MS && c.followUps && Object.keys(c.followUps.sent || {}).length) {
         followUpStart = new Date(start).toISOString();
         followUps = c.followUps;
       }
-      await deletePendingCartDB(k);
+      await updatePendingCartDB(k, { superseded: true });
     }
 
     const token = crypto.randomBytes(20).toString('hex');

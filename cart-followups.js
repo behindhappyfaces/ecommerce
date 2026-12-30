@@ -39,7 +39,7 @@ function mergeSettings(saved) {
 
 // When the clock started, or null if this cart shouldn't be followed up.
 function startedAt(cart) {
-  if (!cart || cart.completed || cart.cancelled || cart.isPhoneOrder) return null;
+  if (!cart || cart.completed || cart.cancelled || cart.superseded || cart.isPhoneOrder) return null;
   let times;
   if (cart.adminCreated) {
     // A cart link nobody has emailed yet is still a draft: no reminders.

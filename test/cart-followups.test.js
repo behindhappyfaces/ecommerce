@@ -26,7 +26,7 @@ test('no text without consent, Twilio, or during quiet hours', () => {
   assert.equal(f.textHoursOpen(Date.parse('2027-01-17T18:00:00Z')), true);   // Sun noon
 });
 test('paid, cancelled, phone orders, opted out and old carts get nothing', () => {
-  for (const o of [{ completed: true }, { cancelled: true }, { isPhoneOrder: true }]) assert.equal(key(cart(o), ctx(1)), null);
+  for (const o of [{ completed: true }, { cancelled: true }, { superseded: true }, { isPhoneOrder: true }]) assert.equal(key(cart(o), ctx(1)), null);
   assert.equal(key(cart(), ctx(1, { optedOut: () => true })), null);
   assert.equal(key(cart(), ctx(1, { launch: T0 + 1 })), null);
   assert.equal(key(cart(), ctx(500)), null);

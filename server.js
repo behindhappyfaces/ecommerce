@@ -1007,7 +1007,7 @@ app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res)
           const deliveryBlock = deliveryMethod === 'pickup'
             ? `<p style="margin:0;color:#3d3d3d;line-height:1.8;"><strong>Delivery:</strong> Local Pick-up — we'll be in touch soon to confirm your pick-up time and location.</p>`
             : addrLine
-              ? `<p style="margin:0;color:#3d3d3d;line-height:1.8;"><strong>${deliveryMethod === 'delivery' ? 'Local Delivery to' : 'Shipping to'}:</strong> ${addrLine}${deliveryMiles ? ` <span style="color:#888;">(${deliveryMiles} mi)</span>` : ''}</p>`
+              ? `<p style="margin:0;color:#3d3d3d;line-height:1.8;"><strong>${deliveryMethod === 'delivery' ? 'Local Delivery to' : 'Shipping to'}:</strong> ${escHtml(addrLine)}${deliveryMiles ? ` <span style="color:#888;">(${deliveryMiles} mi)</span>` : ''}</p>`
               : '';
 
           return `<div style="font-family:Georgia,serif;max-width:600px;margin:0 auto;padding:40px 32px;background:#F5F0E8;">
@@ -1017,7 +1017,7 @@ app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res)
             <h2 style="color:#2C3E2D;font-size:1.6rem;margin:0 0 20px;">Your order is confirmed! 🌾</h2>
 
             <p style="color:#3d3d3d;line-height:1.9;margin:0 0 24px;">
-              Hi ${customerName},<br><br>
+              Hi ${escHtml(customerName)},<br><br>
               Your order just came through and we are so glad you're here. Every item in your box
               was made with intention — no shortcuts, no fillers, just real food raised the way
               food is supposed to be raised.
@@ -1187,8 +1187,8 @@ app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res)
             `<h2 style="color:#2C3E2D;">New Order Payment Cleared</h2>
              <p><strong>Date:</strong> ${date}</p>
              <p><strong>Total:</strong> ${total}</p>
-             <p><strong>Customer:</strong> ${customerEmail || 'unknown'}</p>
-             <p><strong>Delivery:</strong> ${deliveryMethod}${addrLine ? ' — ' + addrLine : ''}</p>
+             <p><strong>Customer:</strong> ${escHtml(customerEmail || 'unknown')}</p>
+             <p><strong>Delivery:</strong> ${escHtml(deliveryMethod)}${addrLine ? ' — ' + escHtml(addrLine) : ''}</p>
              ${billHtml}
              <p><strong>Phone:</strong> ${session.customer_details?.phone || 'not provided'}</p>
              <p><strong>Payment:</strong> Card (cleared immediately)</p>
@@ -1283,8 +1283,8 @@ app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res)
             `<h2 style="color:#8B4A2F;">New ACH Order Awaiting Bank Settlement</h2>
              <p><strong>Date:</strong> ${date}</p>
              <p><strong>Total:</strong> ${total}</p>
-             <p><strong>Customer:</strong> ${customerEmail || 'unknown'}</p>
-             <p><strong>Delivery:</strong> ${deliveryMethod}${addrLine ? ' — ' + addrLine : ''}</p>
+             <p><strong>Customer:</strong> ${escHtml(customerEmail || 'unknown')}</p>
+             <p><strong>Delivery:</strong> ${escHtml(deliveryMethod)}${addrLine ? ' — ' + escHtml(addrLine) : ''}</p>
              ${billHtml}
              <p><strong>Phone:</strong> ${session.customer_details?.phone || 'not provided'}</p>
              <p><strong>Payment:</strong> ACH Bank Transfer (3–5 business days to clear)</p>
@@ -1460,15 +1460,22 @@ app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res)
 app.use(express.json());
 
 // Item names go into emails and receipts, so no HTML and no web addresses, ever.
+// Cut to length BEFORE the patterns run, so a huge name can't tie up the server.
+// Any word shaped like a web address (letters.letters) or email goes, whatever the ending.
 function cleanItemName(v) {
-  return String(v ?? '').replace(/<[^>]*>/g, ' ').replace(/[<>\u0000-\u001f]/g, ' ')
-    .replace(/\b(?:https?:|www\.)\S*/gi, ' ')
-    .replace(/\S+\.(?:com|net|org|io|co|ru|xyz|info|biz|shop|site|online|top|link|app|dev|me|us)(?![a-z])\S*/gi, ' ')
-    .replace(/\s+/g, ' ').trim().slice(0, 200);
+  return cleanPlain(v, 300)
+    .split(' ')
+    .filter(w => !/^(?:https?:|www\.)/i.test(w) && !w.includes('@') && !w.includes('//') && !/[\p{L}\p{N}-]\.\p{L}{2}/u.test(w))
+    .join(' ').slice(0, 200).trim();
+}
+// Plain text for names and addresses: no HTML, no control characters.
+function cleanPlain(v, max) {
+  return String(v ?? '').slice(0, max).replace(/[\uFF01-\uFF5E]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[\u3002\uFF61\u2024]/g, '.').replace(/[<>\u0000-\u001f\u007f\u200b-\u200f\u2060\ufeff]/g, ' ').replace(/ +/g, ' ').trim();
 }
 // Clean every submitted cart in one place: checkout, cart links, phone orders, saved carts.
 app.use((req, res, next) => {
   if (req.body && Array.isArray(req.body.items)) {
+    if (req.body.items.length > 200) return res.status(400).json({ error: 'Too many items' });
     for (const i of req.body.items) if (i && typeof i === 'object' && i.name != null) i.name = cleanItemName(i.name) || 'Item';
   }
   next();
@@ -3257,14 +3264,14 @@ app.post('/create-checkout-session', async (req, res) => {
     const metadata = { delivery_method: delivery_method || 'ship' };
     if (items.some(i => i.id === 'addon-hen-smoke-request')) metadata.hen_smoke_request = 'yes — price TBD, see Customer Leads';
     if (delivery_address) {
-      metadata.delivery_street = [delivery_address.street, delivery_address.street2].filter(Boolean).join(', ').slice(0, 200);
-      metadata.delivery_city   = (delivery_address.city   || '').slice(0, 100);
-      metadata.delivery_state  = (delivery_address.state  || '').slice(0, 10);
-      metadata.delivery_zip    = (delivery_address.zip    || '').slice(0, 10);
+      metadata.delivery_street = [delivery_address.street, delivery_address.street2].map(v => cleanPlain(v, 100)).filter(Boolean).join(', ').slice(0, 200);
+      metadata.delivery_city   = cleanPlain(delivery_address.city, 100);
+      metadata.delivery_state  = cleanPlain(delivery_address.state, 10);
+      metadata.delivery_zip    = cleanPlain(delivery_address.zip, 10);
     }
     // Delivery shoppers give name, email, phone and address on our own screen
     const dc = delivery_method === 'delivery' && delivery_contact && typeof delivery_contact === 'object' ? {
-      name:  String(delivery_contact.name  || '').trim().slice(0, 200),
+      name:  cleanItemName(delivery_contact.name),
       email: String(delivery_contact.email || '').trim().slice(0, 200),
       phone: normalizePhone(delivery_contact.phone),
     } : null;
@@ -5554,6 +5561,17 @@ app.post('/api/save-pending-cart', express.json(), async (req, res) => {
     const email = rawEmail.length <= 200 && /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(rawEmail) ? rawEmail : null;
     if (!phone && !email) return res.status(400).json({ error: 'phone or email required' });
 
+    // Only follow up on a real checkout: a recent, unpaid Stripe session that was
+    // started with this same email. Otherwise anyone could post any address here.
+    if (!/^cs_[\w]{10,200}$/.test(b.sessionId || '')) return res.status(400).json({ error: 'checkout session required' });
+    let session;
+    try { session = await stripe.checkout.sessions.retrieve(b.sessionId); }
+    catch { return res.status(400).json({ error: 'checkout session not found' }); }
+    const sessionEmail = session.customer_email || session.metadata?.pickup_email || session.customer_details?.email || '';
+    if (session.status !== 'open' || now / 1000 - (session.created || 0) > 3600 || String(sessionEmail).trim().toLowerCase() !== (email || '')) {
+      return res.status(400).json({ error: 'checkout session does not match' });
+    }
+
     // Item names end up in an email, so no HTML and no web addresses
     const clean = v => cleanItemName(v).slice(0, 120);
     const cents = v => Math.max(0, Math.min(1000000, Math.round(Number(v) || 0)));
@@ -5589,7 +5607,7 @@ app.post('/api/save-pending-cart', express.json(), async (req, res) => {
       itemSummary: items.slice(0, 2).map(i => i.name).join(' & ') + (items.length > 2 ? ` (+${items.length - 2} more)` : ''),
       location:    clean(b.location),
       smsConsent:  b.smsConsent === true && phone ? { at: createdAt, source: 'checkout checkbox', wording: CART_TEXT_CONSENT } : null,
-      checkoutSessionId: /^cs_[\w]{10,200}$/.test(b.sessionId || '') ? b.sessionId : null,
+      checkoutSessionId: b.sessionId,
       createdAt, followUpStart, followUps,
       completed: false,
     });
